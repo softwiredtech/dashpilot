@@ -162,7 +162,10 @@ public:
         cs.egoSteeringAngle = cp.get(0, "SCCM_steeringAngleSensor", "SCCM_steeringAngle");
         cs.gear = cp.get(0, "DI_systemStatus", "DI_gear");
         cs.egoSpeed = cp.get(0, "DI_speed", "DI_uiSpeed");
-        cs.adasOn = cp.get(0, "DAS_status2", "DAS_lssState") >= 2.0 ? 1.0 : 0.0;
+        // Assist on: TACC engaged (ACC_HOLD / ACC_ON) or Autosteer active (ACTIVE_*).
+        double acc = cp.get(0, "DAS_control", "DAS_accState");
+        double ap = cp.get(0, "DAS_status", "DAS_autopilotState");
+        cs.adasOn = (acc == 3.0 || acc == 4.0 || (ap >= 3.0 && ap <= 5.0)) ? 1.0 : 0.0;
 
         // TODO: Invalid in case of DashKit. Look for an equivalent.
         cs.accSetSpeed = cp.get(0, "DI_state", "DI_digitalSpeed");
