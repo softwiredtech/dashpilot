@@ -107,12 +107,13 @@ final class DashKitDataSource: IDataSource {
             offset += 1
             guard offset + len <= bytes.count else { break }
             bytes[offset..<(offset + len)].withUnsafeBufferPointer { buf in
-                bridge_decode_can_frame(decoder, Int32(bus), addr, buf.baseAddress, Int32(len), &state)
+                bridge_add_can_frame(decoder, Int32(bus), addr, buf.baseAddress, Int32(len))
             }
             decodedAny = true
             offset += len
         }
         guard decodedAny else { return }
+        bridge_finish_can_packet(decoder, &state)
 
         let now = ProcessInfo.processInfo.systemUptime
         guard now - lastEmit >= Self.emitInterval else { return }

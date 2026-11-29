@@ -57,17 +57,16 @@ Java_com_softwiredtech_dashpilot_jni_VehicleBridge_nativeDecodeCanFrames(
     jsize dataLen = env->GetArrayLength(data);
     jbyte* dataBytes = env->GetByteArrayElements(data, nullptr);
 
-    // One BLE packet carries several frames. Map after each one, not once at
-    // the end: multiplexed messages (TPMS, VIN, liftgate, ...) can repeat
-    // within a packet and the mapper only sees each message's latest frame.
+    // One BLE packet carries several frames; the mapper runs once for them
+    // (see VehicleDecoder::addPacketFrame).
     jsize offset = 0;
     for (jsize i = 0; i < count; i++) {
         if (length[i] < 0 || length[i] > dataLen - offset) break;
-        decoder->updateFrame(bus[i], static_cast<uint32_t>(address[i]),
-                             reinterpret_cast<const uint8_t*>(dataBytes + offset), length[i]);
-        decoder->updateMapper();
+        decoder->addPacketFrame(bus[i], static_cast<uint32_t>(address[i]),
+                                reinterpret_cast<const uint8_t*>(dataBytes + offset), length[i]);
         offset += length[i];
     }
+    decoder->finishPacket();
 
     env->ReleaseByteArrayElements(data, dataBytes, JNI_ABORT);  // read-only: no copy back
 
