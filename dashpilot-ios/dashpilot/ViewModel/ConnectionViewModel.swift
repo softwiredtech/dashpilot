@@ -128,11 +128,17 @@ final class ConnectionViewModel {
         bleManager = manager
         firmwareUpdateManager = FirmwareUpdateManager(manager: manager)
         manager.onStateChange = { [weak self] state in
-            guard let self else { return }
-            // Surface BLE failures while we are still waiting for the first
-            // CAN frame so the UI leaves "Connecting…" (mirrors Android).
-            if case .error = state, self.connectionStatus == .connecting {
-                self.connectionStatus = state
+            guard let self, self.bleManager === manager else { return }
+            // Reflect BLE drops, retries, and errors in the UI status, but keep
+            // waiting for the first CAN frame before flipping to `.connected`
+            // (mirrors Android).
+            switch state {
+            case .connecting, .disconnected, .error:
+                if self.connectionStatus != state {
+                    self.connectionStatus = state
+                }
+            case .connected:
+                break
             }
         }
 
@@ -225,11 +231,10 @@ final class ConnectionViewModel {
         connectTask = Task { @MainActor [weak self] in
             guard let self else { return }
             UIDevice.current.isBatteryMonitoringEnabled = true
-            var first = true
             for await carState in ds.incomingMessages {
-                if first {
+                if self.connectionStatus != .connected &&
+                    (!resyncDashKit || self.bleManager?.connectionState == .connected) {
                     self.connectionStatus = .connected
-                    first = false
                     // The GATT services are discovered by the time the first
                     // CAN frame arrives.
                     if resyncDashKit {
