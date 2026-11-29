@@ -6,6 +6,7 @@
 #include <utility>
 #include <vector>
 #include <string>
+#include <string_view>
 #include <cstring>
 #include "dbc/dbcfile.h"
 
@@ -29,8 +30,7 @@ public:
             auto& cache = busSignalCache_[busIdx & 3];
             for (const auto& [addr, msg] : dbc->getMessages()) {
                 for (const auto* sig : msg.getSignals()) {
-                    std::string key = msg.name + "::" + sig->name;
-                    cache[key] = { msg.address, sig };
+                    cache[signalKey(msg.name, sig->name)] = { msg.address, sig };
                 }
             }
         }
@@ -43,12 +43,12 @@ public:
         std::memcpy(stored.data(), data, len);
     }
 
-    double get(int bus, const std::string& msgName, const std::string& sigName) const {
+    double get(int bus, std::string_view msgName, std::string_view sigName) const {
         int maskedBus = bus & 3;
         auto busIt = busSignalCache_.find(maskedBus);
         if (busIt == busSignalCache_.end()) return 0.0;
 
-        auto it = busIt->second.find(msgName + "::" + sigName);
+        auto it = busIt->second.find(signalKey(msgName, sigName));
         if (it == busIt->second.end()) return 0.0;
 
         const auto& cached = it->second;
@@ -63,13 +63,13 @@ public:
 
     // Unscaled signal bits; false if the signal is unknown, no frame has been
     // seen, or the frame's multiplexor doesn't select this signal.
-    bool getRaw(int bus, const std::string& msgName, const std::string& sigName, uint64_t* out,
+    bool getRaw(int bus, std::string_view msgName, std::string_view sigName, uint64_t* out,
                 size_t minLength = 0) const {
         int maskedBus = bus & 3;
         auto busIt = busSignalCache_.find(maskedBus);
         if (busIt == busSignalCache_.end()) return false;
 
-        auto it = busIt->second.find(msgName + "::" + sigName);
+        auto it = busIt->second.find(signalKey(msgName, sigName));
         if (it == busIt->second.end()) return false;
 
         const auto& cached = it->second;
@@ -105,6 +105,15 @@ private:
         uint32_t address;
         const cabana::Signal* signal;
     };
+
+    // "msg::sig" in a reused buffer, so a lookup allocates nothing.
+    static const std::string& signalKey(std::string_view msgName, std::string_view sigName) {
+        thread_local std::string key;
+        key.assign(msgName);
+        key += "::";
+        key += sigName;
+        return key;
+    }
 
     static inline uint64_t frameKey(int bus, uint32_t address) {
         return (static_cast<uint64_t>(bus & 3) << 32) | address;
