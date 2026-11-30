@@ -86,7 +86,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -448,10 +447,15 @@ class ConnectionViewModel : ViewModel() {
                     val manager = DashKitBleManager(context)
                     _bleManager.value = manager
                     launch {
+                        var bleStarted = false
                         manager.connectionState.collect { st ->
-                            if (st is ConnectionStatus.Error &&
-                                _connectionStatus.value is ConnectionStatus.Connecting
-                            ) {
+                            if (_bleManager.value !== manager) return@collect
+                            if (st !is ConnectionStatus.Disconnected) {
+                                bleStarted = true
+                            } else if (!bleStarted) {
+                                return@collect
+                            }
+                            if (st !is ConnectionStatus.Connected && _connectionStatus.value != st) {
                                 _connectionStatus.value = st
                             }
                         }
@@ -506,52 +510,60 @@ class ConnectionViewModel : ViewModel() {
             )
 
             launch(Dispatchers.IO) { ds.connect(manualServerAddress) }
-            ds.incomingMessages.first()
-            _connectionStatus.value = ConnectionStatus.Connected
-
-            // The firmware also persists the bindings in NVS, but re-sync every
-            // finger count on each connect so its state matches the app exactly
-            // (e.g. after a DashKit reboot or an edit made while disconnected).
-            // The GATT services are discovered by the time the first CAN frame
-            // arrives above.
-            _bleManager.value?.let { mgr ->
-                val actions = getFingerActions(context)
-                _fingerActions.value = actions
-                for (fingers in 3..5) {
-                    val actionValue = controlById(actions[fingers])?.gestureValue
-                        ?: VehicleControl.GESTURE_ACTION_NONE
-                    VehicleControl.sendFingerAction(mgr, fingers, actionValue)
+            ds.incomingMessages.collect {
+                if (_dataSource.value !== ds ||
+                    _connectionStatus.value == ConnectionStatus.Connected ||
+                    (dataSourceType == DataSourceType.DASHKIT &&
+                        _bleManager.value?.connectionState?.value != ConnectionStatus.Connected)
+                ) {
+                    return@collect
                 }
+                _connectionStatus.value = ConnectionStatus.Connected
 
-                // Re-sync the wiper-off automation flag for the same reason.
-                val wiperOff = getWiperOffAutomation(context)
-                _wiperOffAutomation.value = wiperOff
-                VehicleControl.sendWiperOff(mgr, wiperOff)
-                val signalOff = getSignalOffAutomation(context)
-                _signalOffAutomation.value = signalOff
-                VehicleControl.sendSignalOff(mgr, signalOff)
-                val touchAutoHighBeam = getTouchAutoHighBeamAutomation(context)
-                _touchAutoHighBeamAutomation.value = touchAutoHighBeam
-                VehicleControl.sendTouchAutoHighBeamEnable(mgr, touchAutoHighBeam)
+                // The firmware also persists the bindings in NVS, but re-sync every
+                // finger count on each connect so its state matches the app exactly
+                // (e.g. after a DashKit reboot or an edit made while disconnected).
+                // The GATT services are discovered by the time the first CAN frame
+                // arrives above.
+                _bleManager.value?.let { mgr ->
+                    val actions = getFingerActions(context)
+                    _fingerActions.value = actions
+                    for (fingers in 3..5) {
+                        val actionValue = controlById(actions[fingers])?.gestureValue
+                            ?: VehicleControl.GESTURE_ACTION_NONE
+                        VehicleControl.sendFingerAction(mgr, fingers, actionValue)
+                    }
 
-                // Re-sync the climate-keep automation the same way.
-                val climateKeep = getClimateKeepAutomation(context)
-                _climateKeepAutomation.value = climateKeep
-                VehicleControl.sendClimateKeep(mgr, climateKeep)
-                val climateKeepMin = getClimateKeepMinutes(context)
-                _climateKeepMinutes.value = climateKeepMin
-                VehicleControl.sendClimateKeepDuration(mgr, climateKeepMin)
+                    // Re-sync the wiper-off automation flag for the same reason.
+                    val wiperOff = getWiperOffAutomation(context)
+                    _wiperOffAutomation.value = wiperOff
+                    VehicleControl.sendWiperOff(mgr, wiperOff)
+                    val signalOff = getSignalOffAutomation(context)
+                    _signalOffAutomation.value = signalOff
+                    VehicleControl.sendSignalOff(mgr, signalOff)
+                    val touchAutoHighBeam = getTouchAutoHighBeamAutomation(context)
+                    _touchAutoHighBeamAutomation.value = touchAutoHighBeam
+                    VehicleControl.sendTouchAutoHighBeamEnable(mgr, touchAutoHighBeam)
 
-                val sportKickdown = getSportKickdownAutomation(context)
-                _sportKickdownAutomation.value = sportKickdown
-                VehicleControl.sendSportKickdown(mgr, sportKickdown)
-                val sportKickdownPct = getSportKickdownPercent(context)
-                _sportKickdownPercent.value = sportKickdownPct
-                VehicleControl.sendSportKickdownThreshold(mgr, sportKickdownPct)
+                    // Re-sync the climate-keep automation the same way.
+                    val climateKeep = getClimateKeepAutomation(context)
+                    _climateKeepAutomation.value = climateKeep
+                    VehicleControl.sendClimateKeep(mgr, climateKeep)
+                    val climateKeepMin = getClimateKeepMinutes(context)
+                    _climateKeepMinutes.value = climateKeepMin
+                    VehicleControl.sendClimateKeepDuration(mgr, climateKeepMin)
 
-                val acSwing = getAcSwing(context)
-                _acSwing.value = acSwing
-                pushAcSwing(mgr, acSwing)
+                    val sportKickdown = getSportKickdownAutomation(context)
+                    _sportKickdownAutomation.value = sportKickdown
+                    VehicleControl.sendSportKickdown(mgr, sportKickdown)
+                    val sportKickdownPct = getSportKickdownPercent(context)
+                    _sportKickdownPercent.value = sportKickdownPct
+                    VehicleControl.sendSportKickdownThreshold(mgr, sportKickdownPct)
+
+                    val acSwing = getAcSwing(context)
+                    _acSwing.value = acSwing
+                    pushAcSwing(mgr, acSwing)
+                }
             }
         }
     }
