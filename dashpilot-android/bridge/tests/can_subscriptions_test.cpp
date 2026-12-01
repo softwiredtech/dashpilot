@@ -74,7 +74,7 @@ void dashkit_mapper_subscribes_to_what_it_reads() {
 
     // Chassis bus.
     for (const char* m : {"SCCM_steeringAngleSensor", "DI_systemStatus", "DI_speed", "DAS_status",
-                          "DAS_road", "DAS_control"}) {
+                          "DAS_status2", "DAS_road"}) {
         CHECK(rig.has(subs, 0, m));
     }
     // Vehicle bus.
