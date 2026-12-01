@@ -16,6 +16,7 @@
 // found by running a fresh mapper once against the parsers and recording every
 // message it asks for. A new signal in a mapper is therefore subscribed
 // automatically on both platforms.
+// A dash app adds the messages its manifest declares (car/app_signals.h).
 //
 // The probe runs against whatever the parsers hold, usually nothing, so it only
 // finds a message whose read actually executes then. A read that depends on a

@@ -92,6 +92,14 @@ void bridge_decode_can_frame(void* decoder, int bus, uint32_t address, const uin
 // 0 if there is nothing to subscribe to or it does not fit in `capacity`.
 int bridge_can_filter_payload(void* decoder, uint8_t* out, int capacity);
 
+// Messages a dash app declared, by DBC name; buses[i] < 0 means every bus.
+// Returns how many resolved. Changes what bridge_can_filter_payload() returns.
+int bridge_set_app_can_messages(void* decoder, const char** names, const int* buses, int count);
+
+// Returns 1 and writes `out` if the message was declared and a frame carrying
+// the signal has arrived; 0 otherwise.
+int bridge_get_app_can_signal(void* decoder, const char* message, const char* signal, double* out);
+
 #ifdef __cplusplus
 }
 #endif

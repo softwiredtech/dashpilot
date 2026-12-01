@@ -5,6 +5,7 @@ import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothGattDescriptor
 import android.util.Log
+import com.softwiredtech.dashpilot.datamodel.dash.CanMessageRef
 import com.softwiredtech.dashpilot.datamodel.dash.CarState
 import com.softwiredtech.dashpilot.vehicle.CanFrameDecoder
 import kotlinx.coroutines.FlowPreview
@@ -17,7 +18,7 @@ import java.util.UUID
 class DashKitDataSource(
     private val manager: DashKitBleManager,
     private val decoder: CanFrameDecoder,
-) : IDataSource, GattListener {
+) : IDataSource, GattListener, CanSignalSource {
 
     companion object {
         private const val TAG = "DashKitDataSource"
@@ -32,6 +33,20 @@ class DashKitDataSource(
     override val incomingMessages: Flow<CarState> = _incoming.sample(40)
 
     private var currentState = CarState()
+
+    @Volatile private var notificationsOn = false
+    private var appCanMessages: List<CanMessageRef> = emptyList()
+
+    @Synchronized override fun setAppCanMessages(messages: List<CanMessageRef>) {
+        if (messages == appCanMessages) return
+        appCanMessages = messages
+        val resolved = decoder.setAppCanMessages(messages)
+        Log.d(TAG, "Dash app declared ${messages.size} CAN messages, $resolved in this vehicle's DBC")
+        if (notificationsOn) writeCanFilter()
+    }
+
+    override fun getCanSignal(message: String, signal: String): Double =
+        decoder.getAppCanSignal(message, signal)
 
     override fun connect(address: String) {
         manager.addGattListener(this)
@@ -54,17 +69,23 @@ class DashKitDataSource(
             Log.e(TAG, "CAN BLE characteristic not found")
             return
         }
+        notificationsOn = false
         gatt.setCharacteristicNotification(characteristic, true)
         manager.subscribeWithRetry(gatt, characteristic, TAG, "CAN")
     }
 
     // Once notifications are on, tell the DashKit which CAN ids this vehicle's
-    // decoder reads. Firmware that receives the whole bus forwards exactly those
+    // decoder and the current dash app read. Firmware that receives the whole bus forwards exactly those
     // (any id, no manifest change needed); older firmware forwards the ones its
     // hardware filters accept, as before. The DashKit clears the list when the
     // last phone disconnects.
     override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
         if (descriptor.characteristic?.uuid != CHAR_UUID || status != BluetoothGatt.GATT_SUCCESS) return
+        notificationsOn = true
+        writeCanFilter()
+    }
+
+    private fun writeCanFilter() {
         val payload = decoder.canFilterPayload()
         if (payload.isEmpty()) {
             // No mapper for this vehicle, or more ids than one write carries.

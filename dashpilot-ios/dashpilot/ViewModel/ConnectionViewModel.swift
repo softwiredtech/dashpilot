@@ -39,6 +39,9 @@ final class ConnectionViewModel {
     private(set) var activeSourceType: DataSourceType?
 
     private var dataSource: (any IDataSource)?
+
+    @ObservationIgnored
+    private var appCanMessages: [CanMessageRef] = []
     private var connectTask: Task<Void, Never>?
     private var startupDiscoveryStarted = false
 
@@ -146,6 +149,7 @@ final class ConnectionViewModel {
             ? DashKitDataSource(manager: manager, vehicleType: "tesla_juniper", dbcResource: "new_gen_juniper")
             : DashKitDataSource(manager: manager)
         dataSource = ds
+        ds.setAppCanMessages(appCanMessages)
         ds.connect(address: "")
         startStreaming(ds, resyncDashKit: true)
     }
@@ -257,5 +261,17 @@ final class ConnectionViewModel {
                 }
             }
         }
+    }
+}
+
+extension ConnectionViewModel: CanSignalSource {
+
+    func setAppCanMessages(_ messages: [CanMessageRef]) {
+        appCanMessages = messages
+        (dataSource as? CanSignalSource)?.setAppCanMessages(messages)
+    }
+
+    func canSignal(message: String, signal: String) -> Double? {
+        (dataSource as? CanSignalSource)?.canSignal(message: message, signal: signal)
     }
 }

@@ -110,6 +110,34 @@ Values not received yet are `0` / `false`. For speed limit, stop line and energy
 
 The app's CarState also has climate fields and the VIN; dash apps don't receive those yet.
 
+## Raw CAN signals
+
+A web app can read any signal in the car's DBC, without waiting for the app to add it to [CarState](#carstate). **DashKit only**, web apps only.
+
+List the messages you need in `manifest.json`, by DBC message name:
+
+```json
+"canMessages": ["DI_torque", { "message": "BMS_status", "bus": 1 }]
+```
+
+A plain name is requested on every bus; the object form pins it to one bus (0 chassis, 1 vehicle) and saves room in the filter. While your app is on screen the DashKit forwards those messages on top of what the built-in dashboards use.
+
+Then read signals by message and signal name:
+
+```js
+const torque = can_get["DI_torque"]["DI_torqueActual"];   // Nm, already scaled by the DBC
+if (torque !== undefined) render(torque);
+```
+
+- A read returns a number with the DBC factor and offset applied, or `undefined` if the message is not in your manifest, the name is not in this car's DBC, or no frame has arrived yet. Enum signals return their numeric value.
+- The value is decoded when you read it. Read inside your update handler (`onCarStateUpdate` / `receiveMessage`).
+- Multiplexed signals work like any other: each one returns the value from the last frame that carried it.
+- Legacy Model 3/Y and Juniper have different DBCs. A name that is missing from the connected car's DBC is skipped, so you can list both spellings.
+- On iOS the first read of a signal returns `undefined` and the value follows on the next update.
+- One filter holds about 125 ids for the app and your dash app together (about 60 on older DashKit firmware). If the list does not fit, your messages are dropped and the built-in data keeps working.
+
+The DBC files are in [`dashpilot-android/app/src/main/assets/vehicles/tesla/`](../dashpilot-android/app/src/main/assets/vehicles/tesla/).
+
 ## Rive
 
 A Rive dashboard gets the same [DashState](#dashstate) and [CarState](#carstate) keys as a web app, through a view model named `DashViewModel` (default instance) on the main artboard. Numbers are number properties, bools are boolean properties, `dataSourceType` is a string. Declare only the ones you use; the rest are skipped.
@@ -150,7 +178,7 @@ Web apps get one string of storage, usually JSON.
    ```json
    { "$schema": "../manifest.schema.json", "manifestVersion": 1, "id": "<id>", "settings": ["useImperial", "darkMode"] }
    ```
-   `id` is lowercase letters, digits and hyphens, matching the folder name. `settings` lists the display settings your app uses, so the app only offers those: `showPhoneBattery`, `showCarBattery`, `showOdometer`, `alwaysOnBlindSpotMonitor`, `useImperial`, `darkMode`, `renderQuality`, `darkModeBackgroundGray`.
+   `id` is lowercase letters, digits and hyphens, matching the folder name. `settings` lists the display settings your app uses, so the app only offers those: `showPhoneBattery`, `showCarBattery`, `showOdometer`, `alwaysOnBlindSpotMonitor`, `useImperial`, `darkMode`, `renderQuality`, `darkModeBackgroundGray`. An optional `canMessages` list asks for [raw CAN signals](#raw-can-signals).
 2. Add `web-<id>` to `DEFAULT_FOLDERS` in `scripts/sync-to-android.sh` and `scripts/sync-to-ios.sh`.
 3. Android: an entry in `availableDashboards` (`datamodel/dash/DashboardConfig.kt`) and a `dashboard_name_<id>` string.
 4. iOS: an entry in `availableDashboards` (`Models/DashboardConfig.swift`), `<id>` in `localApps` in `UI/WebDashView.swift`, and a `preview_<id>.imageset` in `Assets.xcassets` (copy an existing one).

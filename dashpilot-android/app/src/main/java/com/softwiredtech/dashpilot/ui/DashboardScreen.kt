@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -48,6 +49,8 @@ import com.softwiredtech.dashpilot.datamodel.dash.DashboardType
 import com.softwiredtech.dashpilot.datamodel.dash.availableDashboards
 import com.softwiredtech.dashpilot.datamodel.dash.dashboardById
 import com.softwiredtech.dashpilot.datamodel.dash.riveDashboardRequiresGpuCanvas
+import com.softwiredtech.dashpilot.datamodel.dash.webDashboardCanMessages
+import com.softwiredtech.dashpilot.datasource.CanSignalSource
 import com.softwiredtech.dashpilot.datamodel.dash.saveSelectedDashboard
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -63,7 +66,8 @@ fun DashboardScreen(
     dashboardType: String,
     dashboardUrl: String,
     dashStateFlow: Flow<DashState>,
-    isPreview: Boolean = false
+    isPreview: Boolean = false,
+    canSignals: CanSignalSource? = null
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -114,6 +118,16 @@ fun DashboardScreen(
         swipeCount++
         saveSelectedDashboard(context, next)
     })
+
+    // The DashKit forwards what the dash app on screen declared in its manifest.
+    LaunchedEffect(currentType, currentUrl, canSignals) {
+        canSignals?.setAppCanMessages(
+            if (currentType == WEB_TYPE) webDashboardCanMessages(currentUrl) else emptyList()
+        )
+    }
+    DisposableEffect(canSignals) {
+        onDispose { canSignals?.setAppCanMessages(emptyList()) }
+    }
 
     LaunchedEffect(swipeCount) {
         if (swipeCount == 0) return@LaunchedEffect
@@ -166,7 +180,8 @@ fun DashboardScreen(
                         url = currentUrl,
                         scope = scope,
                         dashStateFlow = dashStateFlow,
-                        onEditingChange = { editing -> dashAppEditing = editing }
+                        onEditingChange = { editing -> dashAppEditing = editing },
+                        canSignals = canSignals
                     )
                 }
                 "rive", DEV_RIVE_TYPE -> {

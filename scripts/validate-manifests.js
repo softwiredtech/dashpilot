@@ -5,12 +5,13 @@ const path = require("node:path");
 const SCHEMA_PATH = path.join(__dirname, "..", "dash-apps", "manifest.schema.json");
 const APPS_DIR = path.join(__dirname, "..", "dash-apps");
 
-const ROOT_KEYS = new Set(["$schema", "manifestVersion", "id", "settings", "requires"]);
+const ROOT_KEYS = new Set(["$schema", "manifestVersion", "id", "settings", "requires", "canMessages"]);
 
 const schema = JSON.parse(fs.readFileSync(SCHEMA_PATH, "utf8"));
 const validSettings = new Set(schema.properties.settings.items.enum);
 const validRequires = new Set(schema.properties.requires.items.enum);
 const idRe = new RegExp(schema.properties.id.pattern);
+const canMessageRe = new RegExp(schema.properties.canMessages.items.oneOf[0].pattern);
 
 // Rive dashboards only need a manifest when they declare something.
 const dirs = fs.readdirSync(APPS_DIR).filter(
@@ -63,6 +64,22 @@ for (const folder of dirs) {
         if (!validRequires.has(r)) errors.push(`${folder}/requires: "${r}" is not a valid requirement`);
         if (seen.has(r)) errors.push(`${folder}/requires: "${r}" is duplicated`);
         seen.add(r);
+      }
+    }
+  }
+
+  if (m.canMessages !== undefined) {
+    if (!Array.isArray(m.canMessages)) {
+      errors.push(`${folder}: canMessages must be an array`);
+    } else {
+      for (const c of m.canMessages) {
+        const name = typeof c === "string" ? c : c && c.message;
+        const bus = typeof c === "string" ? undefined : c && c.bus;
+        if (typeof name !== "string" || !canMessageRe.test(name)) {
+          errors.push(`${folder}/canMessages: ${JSON.stringify(c)} is not a DBC message name`);
+        } else if (bus !== undefined && !(Number.isInteger(bus) && bus >= 0 && bus <= 3)) {
+          errors.push(`${folder}/canMessages: "${name}" bus must be 0-3`);
+        }
       }
     }
   }

@@ -25,6 +25,7 @@ import com.softwiredtech.dashpilot.datamodel.dash.PREF_ALWAYS_ON_BLIND_SPOT_MONI
 import com.softwiredtech.dashpilot.datamodel.dash.PREF_DARK_MODE
 import com.softwiredtech.dashpilot.datamodel.dash.PREF_DARK_MODE_BACKGROUND_GRAY
 import com.softwiredtech.dashpilot.datamodel.dash.CarModel
+import com.softwiredtech.dashpilot.datamodel.dash.CanMessageRef
 import com.softwiredtech.dashpilot.datamodel.dash.getCarModel
 import com.softwiredtech.dashpilot.datamodel.dash.setCarModel
 import com.softwiredtech.dashpilot.datamodel.dash.PREF_RENDER_QUALITY
@@ -69,6 +70,7 @@ import com.softwiredtech.dashpilot.datasource.cacheForConnection
 import com.softwiredtech.dashpilot.datasource.ConnectionStatus
 import com.softwiredtech.dashpilot.datasource.IDataSource
 import com.softwiredtech.dashpilot.datasource.DashKitBleManager
+import com.softwiredtech.dashpilot.datasource.CanSignalSource
 import com.softwiredtech.dashpilot.datasource.DashKitDataSource
 import com.softwiredtech.dashpilot.datasource.DemoDataSource
 import com.softwiredtech.dashpilot.datasource.WebsocketDataSource
@@ -94,8 +96,18 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 import com.softwiredtech.dashpilot.R
 
-class ConnectionViewModel : ViewModel() {
+class ConnectionViewModel : ViewModel(), CanSignalSource {
     private val _dataSource = MutableStateFlow<IDataSource?>(null)
+
+    @Volatile private var appCanMessages: List<CanMessageRef> = emptyList()
+
+    override fun setAppCanMessages(messages: List<CanMessageRef>) {
+        appCanMessages = messages
+        (_dataSource.value as? CanSignalSource)?.setAppCanMessages(messages)
+    }
+
+    override fun getCanSignal(message: String, signal: String): Double =
+        (_dataSource.value as? CanSignalSource)?.getCanSignal(message, signal) ?: Double.NaN
     private var connectionJob: Job? = null
 
     private val _connectionStatus = MutableStateFlow<ConnectionStatus>(ConnectionStatus.Disconnected)
@@ -461,7 +473,7 @@ class ConnectionViewModel : ViewModel() {
                         }
                     }
                     val decoder = CanFrameDecoder(bridge, profile)
-                    DashKitDataSource(manager, decoder)
+                    DashKitDataSource(manager, decoder).also { it.setAppCanMessages(appCanMessages) }
                 }
                 DataSourceType.WEBSOCKET -> WebsocketDataSource()
                 else -> DemoDataSource()

@@ -1,5 +1,6 @@
 #include <jni.h>
 #include <android/log.h>
+#include <limits>
 #include <string>
 #include <vector>
 #include "common/vehicle_decoder.h"
@@ -95,6 +96,45 @@ Java_com_softwiredtech_dashpilot_jni_VehicleBridge_nativeCanFilterPayload(
                                 reinterpret_cast<const jbyte*>(payload.data()));
     }
     return result;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_softwiredtech_dashpilot_jni_VehicleBridge_nativeSetAppCanMessages(
+        JNIEnv* env, jobject thiz,
+        jlong decoderHandle,
+        jobjectArray names,
+        jintArray buses) {
+    if (decoderHandle == 0) return 0;
+    jsize count = env->GetArrayLength(names);
+    std::vector<jint> bus(count);
+    env->GetIntArrayRegion(buses, 0, count, bus.data());
+    std::vector<AppCanMessage> messages;
+    for (jsize i = 0; i < count; i++) {
+        auto jstr = (jstring) env->GetObjectArrayElement(names, i);
+        const char* str = env->GetStringUTFChars(jstr, nullptr);
+        messages.push_back({bus[i], str});
+        env->ReleaseStringUTFChars(jstr, str);
+        env->DeleteLocalRef(jstr);
+    }
+    return reinterpret_cast<VehicleDecoder*>(decoderHandle)->setAppMessages(messages);
+}
+
+// NaN when the message was not declared or no frame carrying the signal has arrived.
+JNIEXPORT jdouble JNICALL
+Java_com_softwiredtech_dashpilot_jni_VehicleBridge_nativeGetAppCanSignal(
+        JNIEnv* env, jobject thiz,
+        jlong decoderHandle,
+        jstring message,
+        jstring signal) {
+    double value = std::numeric_limits<double>::quiet_NaN();
+    if (decoderHandle == 0 || message == nullptr || signal == nullptr) return value;
+    const char* msg = env->GetStringUTFChars(message, nullptr);
+    const char* sig = env->GetStringUTFChars(signal, nullptr);
+    double out;
+    if (reinterpret_cast<VehicleDecoder*>(decoderHandle)->appSignal(msg, sig, &out)) value = out;
+    env->ReleaseStringUTFChars(message, msg);
+    env->ReleaseStringUTFChars(signal, sig);
+    return value;
 }
 
 JNIEXPORT void JNICALL

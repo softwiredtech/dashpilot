@@ -30,7 +30,8 @@ struct DashboardView: View {
                     switch currentType {
                     case DashboardType.web.rawValue:
                         WebDashView(url: currentUrl, incomingMessages: dashStream,
-                                    onEditingChange: { dashAppEditing = $0 })
+                                    onEditingChange: { dashAppEditing = $0 },
+                                    canSignals: isPreview ? nil : connectionVM)
                             .id(currentUrl)
                     case DashboardType.rive.rawValue:
                         RiveDashView(source: Bundle.main.url(forResource: currentUrl, withExtension: "riv"),
@@ -85,8 +86,19 @@ struct DashboardView: View {
             if dashStream == nil {
                 dashStream = connectionVM.dashStateStream()
             }
+            declareCanMessages()
         }
-        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+        .onDisappear {
+            UIApplication.shared.isIdleTimerDisabled = false
+            if !isPreview { connectionVM.setAppCanMessages([]) }
+        }
+    }
+
+    // The DashKit forwards what the dash app on screen declared in its manifest.
+    private func declareCanMessages() {
+        guard !isPreview else { return }
+        connectionVM.setAppCanMessages(
+            currentType == DashboardType.web.rawValue ? webDashboardCanMessages(url: currentUrl) : [])
     }
 
     private func switchDashboard(step: Int) {
@@ -97,6 +109,7 @@ struct DashboardView: View {
 
         let next = dashboards[(currentIndex + step + dashboards.count) % dashboards.count]
         swipedDashboard = next
+        declareCanMessages()
         dashStream = connectionVM.dashStateStream()
         UserDefaults.standard.set(next.id, forKey: DisplaySettings.keySelectedDashboardId)
 

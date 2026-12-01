@@ -97,11 +97,45 @@ enum DashAppDataStore {
     }
 }
 
+// Defines window.can_get: can_get["Message"]["Signal"] is the signal's current
+// value, or undefined while there is none. WKWebView has no synchronous native
+// call, so a read subscribes the pair and the app pushes its value every update.
+enum CanGetShim {
+    static let messageName = "canSubscribe"
+    static let maxSubscriptions = 512
+
+    static let script = WKUserScript(source: """
+        (function () {
+          if (window.can_get) return;
+          var values = {}, messages = {}, asked = {};
+          window.__dashpilotCan = function (v) { values = v; };
+          function message(name) {
+            return messages[name] || (messages[name] = new Proxy({}, {
+              get: function (_, signal) {
+                if (typeof signal !== "string") return undefined;
+                var key = name + "\\n" + signal;
+                if (!asked[key]) {
+                  asked[key] = true;
+                  window.webkit.messageHandlers.canSubscribe.postMessage([name, signal]);
+                }
+                var m = values[name];
+                return m ? m[signal] : undefined;
+              }
+            }));
+          }
+          window.can_get = new Proxy({}, {
+            get: function (_, name) { return typeof name === "string" ? message(name) : undefined; }
+          });
+        })();
+        """, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+}
+
 struct WebDashView: UIViewRepresentable {
 
     let url: String
     let incomingMessages: AsyncStream<DashState>
     var onEditingChange: (Bool) -> Void = { _ in }
+    var canSignals: CanSignalSource? = nil
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
@@ -113,6 +147,9 @@ struct WebDashView: UIViewRepresentable {
         let config = WKWebViewConfiguration()
         config.userContentController.add(context.coordinator, name: "log")
         config.userContentController.add(context.coordinator, name: DashAppDataStore.editingMessageName)
+        config.userContentController.add(context.coordinator, name: CanGetShim.messageName)
+        config.userContentController.addUserScript(CanGetShim.script)
+        context.coordinator.canSignals = canSignals
 
         if Self.localApps.contains(url) {
             let appId = "web-\(url)"
@@ -161,7 +198,28 @@ struct WebDashView: UIViewRepresentable {
         var incomingMessages: AsyncStream<DashState>?
         var onEditingChange: (Bool) -> Void = { _ in }
         var appId: String?
+        weak var canSignals: CanSignalSource?
+        private var canSubscriptions: [(message: String, signal: String)] = []
+        private var canSubscribed: Set<String> = []
         private var receiveTask: Task<Void, Never>?
+
+        // A new page starts with nothing subscribed.
+        func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+            canSubscriptions = []
+            canSubscribed = []
+        }
+
+        private func canValuesCall() -> String {
+            guard !canSubscriptions.isEmpty, let canSignals else { return "" }
+            var values: [String: [String: Double]] = [:]
+            for sub in canSubscriptions {
+                guard let v = canSignals.canSignal(message: sub.message, signal: sub.signal), v.isFinite else { continue }
+                values[sub.message, default: [:]][sub.signal] = v
+            }
+            guard let data = try? JSONSerialization.data(withJSONObject: values),
+                  let json = String(data: data, encoding: .utf8) else { return "" }
+            return "window.__dashpilotCan && window.__dashpilotCan(\(json));"
+        }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             onEditingChange(false)
@@ -183,7 +241,7 @@ struct WebDashView: UIViewRepresentable {
                 for await state in stream {
                     let json = state.toJSONString()
                     webView?.evaluateJavaScript(
-                        "window.receiveMessage && window.receiveMessage(\(json))",
+                        "\(canValuesCall())window.receiveMessage && window.receiveMessage(\(json))",
                         completionHandler: nil
                     )
                 }
@@ -196,6 +254,11 @@ struct WebDashView: UIViewRepresentable {
                 print("WebView JS: \(message.body)")
             } else if message.name == DashAppDataStore.messageName, let appId, let json = message.body as? String {
                 DashAppDataStore.save(json, for: appId)
+            } else if message.name == CanGetShim.messageName {
+                guard let pair = message.body as? [String], pair.count == 2,
+                      canSubscriptions.count < CanGetShim.maxSubscriptions,
+                      canSubscribed.insert(pair[0] + "\n" + pair[1]).inserted else { return }
+                canSubscriptions.append((pair[0], pair[1]))
             } else if message.name == DashAppDataStore.editingMessageName {
                 onEditingChange((message.body as? NSNumber)?.boolValue ?? false)
             }

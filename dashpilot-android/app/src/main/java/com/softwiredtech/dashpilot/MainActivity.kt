@@ -520,7 +520,8 @@ class MainActivity : ComponentActivity() {
                                     DashboardScreen(
                                         dashboardType = route.dashboardType,
                                         dashboardUrl = route.dashboardUrl,
-                                        dashStateFlow = flow
+                                        dashStateFlow = flow,
+                                        canSignals = connectionVM
                                     )
                                 }
                             }

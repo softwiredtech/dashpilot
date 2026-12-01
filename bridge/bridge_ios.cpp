@@ -96,4 +96,16 @@ int bridge_can_filter_payload(void* decoderPtr, uint8_t* out, int capacity) {
     return static_cast<int>(payload.size());
 }
 
+int bridge_set_app_can_messages(void* decoderPtr, const char** names, const int* buses, int count) {
+    if (!decoderPtr) return 0;
+    std::vector<AppCanMessage> messages;
+    for (int i = 0; i < count; i++) messages.push_back({buses[i], names[i]});
+    return static_cast<VehicleDecoder*>(decoderPtr)->setAppMessages(messages);
+}
+
+int bridge_get_app_can_signal(void* decoderPtr, const char* message, const char* signal, double* out) {
+    if (!decoderPtr || !message || !signal || !out) return 0;
+    return static_cast<VehicleDecoder*>(decoderPtr)->appSignal(message, signal, out) ? 1 : 0;
+}
+
 }

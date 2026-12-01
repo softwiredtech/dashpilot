@@ -25,6 +25,10 @@ final class DashKitDataSource: IDataSource {
     private let decoderLock = NSLock()
     private var lastEmit: TimeInterval = 0
 
+    // Both guarded by `decoderLock`.
+    private var appCanMessages: [CanMessageRef] = []
+    private var notificationsOn = false
+
     init(manager: DashKitBleManager, vehicleType: String = "dashkit", dbcResource: String = "bus_1_tesla_vehicle") {
         self.manager = manager
         self.vehicleType = vehicleType
@@ -57,8 +61,34 @@ final class DashKitDataSource: IDataSource {
             }
         }
 
+        decoderLock.lock()
+        applyAppCanMessages()
+        decoderLock.unlock()
+
         manager.addGattListener(self)
         manager.connect()
+    }
+
+    // Caller holds `decoderLock`.
+    private func applyAppCanMessages() {
+        guard let decoder else { return }
+        guard !appCanMessages.isEmpty else {
+            bridge_set_app_can_messages(decoder, nil, nil, 0)
+            return
+        }
+        let buses = appCanMessages.map { CInt($0.bus ?? -1) }
+        let resolved = appCanMessages.map(\.message).withCStringArray { names in
+            buses.withUnsafeBufferPointer { bridge_set_app_can_messages(decoder, names, $0.baseAddress, Int32(buses.count)) }
+        }
+        print("[DashKitDataSource] dash app declared \(appCanMessages.count) CAN messages, \(resolved) in this vehicle's DBC")
+    }
+
+    // Caller holds `decoderLock`.
+    private func canFilterPayload() -> Data? {
+        guard let decoder else { return nil }
+        var buffer = [UInt8](repeating: 0, count: 512)
+        let length = Int(bridge_can_filter_payload(decoder, &buffer, Int32(buffer.count)))
+        return length > 0 ? Data(buffer[0..<length]) : nil
     }
 
     func disconnect() {
@@ -121,6 +151,39 @@ final class DashKitDataSource: IDataSource {
     }
 }
 
+// MARK: - CanSignalSource
+
+extension DashKitDataSource: CanSignalSource {
+
+    func setAppCanMessages(_ messages: [CanMessageRef]) {
+        decoderLock.lock()
+        guard messages != appCanMessages else {
+            decoderLock.unlock()
+            return
+        }
+        appCanMessages = messages
+        applyAppCanMessages()
+        let payload = notificationsOn ? canFilterPayload() : nil
+        decoderLock.unlock()
+
+        // Outside the lock: the lookup waits for the BLE queue, which may be decoding.
+        guard let payload,
+              let filter = manager.characteristic(service: DashKitGatt.canService,
+                                                  characteristic: DashKitGatt.filterCharacteristic),
+              let peripheral = manager.peripheral else { return }
+        print("[DashKitDataSource] rewriting the CAN filter (\(payload.count) bytes)")
+        peripheral.writeValue(payload, for: filter, type: .withResponse)
+    }
+
+    func canSignal(message: String, signal: String) -> Double? {
+        decoderLock.lock()
+        defer { decoderLock.unlock() }
+        guard let decoder else { return nil }
+        var value = 0.0
+        return bridge_get_app_can_signal(decoder, message, signal, &value) != 0 ? value : nil
+    }
+}
+
 // MARK: - DashKitGattListener
 
 extension DashKitDataSource: DashKitGattListener {
@@ -133,6 +196,9 @@ extension DashKitDataSource: DashKitGattListener {
             print("[DashKitDataSource] CAN BLE characteristic not found")
             return
         }
+        decoderLock.lock()
+        notificationsOn = false
+        decoderLock.unlock()
         // Triggers the system pairing dialog on first connect — the CAN
         // characteristic requires an encrypted link.
         peripheral.setNotifyValue(true, for: characteristic)
@@ -145,7 +211,7 @@ extension DashKitDataSource: DashKitGattListener {
     }
 
     // Once notifications are on, tell the DashKit which CAN ids this vehicle's
-    // decoder reads. Firmware that receives the whole bus forwards exactly those
+    // decoder and the current dash app read. Firmware that receives the whole bus forwards exactly those
     // (any id, no manifest change needed); older firmware forwards the ones its
     // hardware filters accept, as before. The DashKit clears the list when the
     // last phone disconnects.
@@ -158,21 +224,17 @@ extension DashKitDataSource: DashKitGattListener {
               let peripheral = service.peripheral,
               let filter = service.characteristics?
                   .first(where: { $0.uuid == DashKitGatt.filterCharacteristic }) else { return }
-        var buffer = [UInt8](repeating: 0, count: 512)
-        let capacity = Int32(buffer.count)
-        var length = 0
         decoderLock.lock()
-        if let decoder {
-            length = Int(bridge_can_filter_payload(decoder, &buffer, capacity))
-        }
+        notificationsOn = true
+        let payload = canFilterPayload()
         decoderLock.unlock()
-        guard length > 0 else {
+        guard let payload else {
             // No mapper for this vehicle, or more ids than one write carries.
             print("[DashKitDataSource] no CAN filter for this vehicle; the DashKit sends its default set")
             return
         }
-        print("[DashKitDataSource] writing the CAN filter (\(length) bytes)")
-        peripheral.writeValue(Data(buffer[0..<length]), for: filter, type: .withResponse)
+        print("[DashKitDataSource] writing the CAN filter (\(payload.count) bytes)")
+        peripheral.writeValue(payload, for: filter, type: .withResponse)
     }
 }
 

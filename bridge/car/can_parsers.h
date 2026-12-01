@@ -80,6 +80,19 @@ public:
         return cached.signal->getRawBits(frameIt->second.data(), frameIt->second.size(), out);
     }
 
+    std::vector<int> buses() const {
+        std::vector<int> out;
+        for (const auto& [busIdx, _] : busDbcFiles_) out.push_back(busIdx & 3);
+        return out;
+    }
+
+    const cabana::Msg* message(int bus, const std::string& msgName) const {
+        for (const auto& [busIdx, dbc] : busDbcFiles_) {
+            if ((busIdx & 3) == (bus & 3)) return dbc->msg(msgName);
+        }
+        return nullptr;
+    }
+
     // Subscription discovery (see car/can_subscriptions.h): between begin and
     // end, every message a get()/getRaw() resolves in the DBC is remembered,
     // whether or not a frame for it has arrived. Returns (bus, address) pairs

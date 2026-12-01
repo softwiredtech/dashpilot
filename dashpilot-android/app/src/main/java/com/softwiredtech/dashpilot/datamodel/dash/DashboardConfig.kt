@@ -150,6 +150,11 @@ internal fun setLoadedManifests(map: Map<String, DashboardManifest>) {
 fun DashboardConfig.withManifest(): DashboardConfig =
     if (type == DashboardType.DEV_RIVE) this else copy(manifest = manifestsById[id])
 
+fun webDashboardCanMessages(url: String): List<CanMessageRef> {
+    val id = availableDashboards.firstOrNull { it.type == DashboardType.WEB && it.url == url }?.id
+    return manifestsById[id]?.canMessages ?: emptyList()
+}
+
 fun riveDashboardRequiresGpuCanvas(url: String): Boolean {
     val id = availableDashboards.firstOrNull { it.type == DashboardType.RIVE && it.url == url }?.id
     return manifestsById[id]?.requires?.contains(ManifestRequirement.GPU_CANVAS) == true

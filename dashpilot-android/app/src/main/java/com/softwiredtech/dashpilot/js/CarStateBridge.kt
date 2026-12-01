@@ -4,12 +4,34 @@ import android.webkit.JavascriptInterface
 import com.softwiredtech.dashpilot.datamodel.dash.CarState
 import com.softwiredtech.dashpilot.datamodel.dash.DisplaySettings
 
+// Defines window.can_get: can_get["Message"]["Signal"] is the signal's current
+// value, or undefined while there is none.
+const val CAN_GET_SHIM = """
+(function () {
+  if (window.can_get) return;
+  var messages = {};
+  function message(name) {
+    return messages[name] || (messages[name] = new Proxy({}, {
+      get: function (_, signal) {
+        if (typeof signal !== "string") return undefined;
+        var v = window.NativeCarState.getCanSignal(name, signal);
+        return v === v ? v : undefined;
+      }
+    }));
+  }
+  window.can_get = new Proxy({}, {
+    get: function (_, name) { return typeof name === "string" ? message(name) : undefined; }
+  });
+})();
+"""
+
 class CarStateBridge(
     private val loadAppData: () -> String = { "" },
     private val storeAppData: (String) -> Unit = {},
     // Raised while a dash-app's own editor is open, so the host can suspend
     // gestures of its own (the dashboard carousel) for the duration.
     private val onEditingChange: (Boolean) -> Unit = {},
+    private val readCanSignal: (String, String) -> Double = { _, _ -> Double.NaN },
 ) {
 
     @Volatile private var egoSteeringAngle: Float = 0f
@@ -190,6 +212,9 @@ class CarStateBridge(
     }
 
     @JavascriptInterface fun getDataSourceType(): String = dataSourceType
+
+    @JavascriptInterface fun getCanSignal(message: String?, signal: String?): Double =
+        if (message == null || signal == null) Double.NaN else readCanSignal(message, signal)
 
     @JavascriptInterface fun getAppData(): String = loadAppData()
 

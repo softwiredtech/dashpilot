@@ -130,6 +130,11 @@ func dashboardById(_ id: String?) -> DashboardConfig? {
     return config
 }
 
+func webDashboardCanMessages(url: String) -> [CanMessageRef] {
+    guard let id = availableDashboards.first(where: { $0.type == .web && $0.url == url })?.id else { return [] }
+    return loadedManifests[id]?.canMessages ?? []
+}
+
 func riveDashboardRequiresGpuCanvas(url: String) -> Bool {
     guard let id = availableDashboards.first(where: { $0.type == .rive && $0.url == url })?.id else { return false }
     return loadedManifests[id]?.requires?.contains(.gpuCanvas) == true

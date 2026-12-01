@@ -1,5 +1,6 @@
 package com.softwiredtech.dashpilot.vehicle
 
+import com.softwiredtech.dashpilot.datamodel.dash.CanMessageRef
 import com.softwiredtech.dashpilot.datamodel.dash.CarState
 import com.softwiredtech.dashpilot.datasource.RawCanFrame
 import com.softwiredtech.dashpilot.jni.VehicleBridge
@@ -38,6 +39,20 @@ class CanFrameDecoder(
     @Synchronized fun canFilterPayload(): ByteArray {
         if (decoderHandle == 0L) return ByteArray(0)
         return bridge.nativeCanFilterPayload(decoderHandle)
+    }
+
+    @Synchronized fun setAppCanMessages(messages: List<CanMessageRef>): Int {
+        if (decoderHandle == 0L) return 0
+        return bridge.nativeSetAppCanMessages(
+            decoderHandle,
+            Array(messages.size) { messages[it].message },
+            IntArray(messages.size) { messages[it].bus },
+        )
+    }
+
+    @Synchronized fun getAppCanSignal(message: String, signal: String): Double {
+        if (decoderHandle == 0L) return Double.NaN
+        return bridge.nativeGetAppCanSignal(decoderHandle, message, signal)
     }
 
     @Synchronized fun destroy() {

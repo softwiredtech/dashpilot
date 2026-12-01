@@ -2,5 +2,6 @@
   "$schema": "../manifest.schema.json",
   "manifestVersion": 1,
   "id": "retro",
-  "settings": ["useImperial", "darkMode"]
+  "settings": ["useImperial", "darkMode"],
+  "canMessages": [{ "message": "DI_systemStatus", "bus": 0 }, "DI_torque", "DIS_frontTorque"]
 }

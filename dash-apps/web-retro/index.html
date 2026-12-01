@@ -446,6 +446,46 @@ body.portrait-layout .right-zone {
   gap: calc(12 * var(--u));
 }
 
+/* Raw CAN readouts (can_get): accelerator pedal tape and motor torque. */
+.mode-strip { position: relative; }
+.can-pedal, .can-torque {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  font-weight: 700;
+  transition: opacity 0.3s;
+}
+.can-pedal { left: calc(16 * var(--u)); gap: calc(2 * var(--u)); }
+.can-torque {
+  right: calc(16 * var(--u));
+  gap: calc(5 * var(--u));
+  font-size: calc(13 * var(--u));
+  letter-spacing: 0.12em;
+  color: var(--color-cluster-bright);
+  text-shadow: var(--shadow-cluster-glow);
+}
+.can-torque.regen { color: var(--color-mads); text-shadow: var(--shadow-mads-glow); }
+.can-label {
+  font-size: calc(7 * var(--u));
+  letter-spacing: 0.2em;
+  color: rgb(var(--rgb-cluster) / var(--alpha-unit-active));
+  text-shadow: none;
+}
+.can-pedal .can-label { margin-right: calc(4 * var(--u)); }
+.can-cell {
+  width: calc(5 * var(--u));
+  height: calc(10 * var(--u));
+  background: var(--color-cluster-ghost);
+  transform: skewX(-7deg);
+}
+.can-cell.on {
+  background: var(--color-cluster-bright);
+  box-shadow: var(--shadow-cluster-glow);
+}
+.can-hidden { opacity: 0; }
+
 .mode-text.hidden {
   visibility: hidden;
 }
@@ -587,6 +627,8 @@ body.portrait-layout .right-zone {
 
   <!-- ZONE 3: MODE -->
   <div class="mode-strip">
+    <div class="can-pedal can-hidden" id="can-pedal"><span class="can-label">PEDAL</span></div>
+    <div class="can-torque can-hidden" id="can-torque"><span id="can-torque-value">0</span><span class="can-label">NM</span></div>
     <div class="mode-strip-inner">
       <span class="mode-text" id="mode-mads">MADS</span>
     <div class="tape-divider"><div class="tape-divider-line"></div></div>
@@ -640,6 +682,10 @@ const UI = {
   modeMads: document.getElementById('mode-mads'),
   modeFull: document.getElementById('mode-full'),
   stage: document.getElementById('stage'),
+  canPedal: document.getElementById('can-pedal'),
+  canTorque: document.getElementById('can-torque'),
+  canTorqueValue: document.getElementById('can-torque-value'),
+  canPedalCells: [],
   bs: {},
 };
 
@@ -748,6 +794,38 @@ function setModeState(mode) {
   setClassName(UI.modeFull, 'mode-text' + (mode === 'full' ? ' active full' : ''));
 }
 
+/* ── Raw CAN signals, declared in manifest.json and read through can_get ── */
+const PEDAL_CELLS = 12;
+for (let i = 0; i < PEDAL_CELLS; i++) {
+  const cell = document.createElement('div');
+  cell.className = 'can-cell';
+  UI.canPedal.appendChild(cell);
+  UI.canPedalCells.push(cell);
+}
+
+function renderCanSignals() {
+  const can = window.can_get;
+  const pedal = can ? can.DI_systemStatus.DI_accelPedalPos : undefined;
+  const rear = can ? can.DI_torque.DI_torqueActual : undefined;
+  const front = can ? can.DIS_frontTorque.DIS_frontTorqueActual : undefined;
+
+  // 102 % is the DBC's "not available" value.
+  const hasPedal = pedal !== undefined && pedal <= 100;
+  UI.canPedal.classList.toggle('can-hidden', !hasPedal);
+  if (hasPedal) {
+    const lit = Math.round(pedal / 100 * PEDAL_CELLS);
+    UI.canPedalCells.forEach((cell, i) => setClassName(cell, i < lit ? 'can-cell on' : 'can-cell'));
+  }
+
+  const hasTorque = rear !== undefined || front !== undefined;
+  UI.canTorque.classList.toggle('can-hidden', !hasTorque);
+  if (hasTorque) {
+    const torque = Math.round((rear || 0) + (front || 0));
+    setText(UI.canTorqueValue, String(torque));
+    UI.canTorque.classList.toggle('regen', torque < 0);
+  }
+}
+
 /* ── Main update ── */
 function renderCarState(car) {
   const speed   = Math.max(0, Math.round(Number(car.egoSpeed)       || 0));
@@ -800,6 +878,7 @@ function renderCarState(car) {
     buildBsTape(bsTapeState(rightBlind, rightBlink), 'bs-right');
   }
 
+  renderCanSignals();
 }
 
 function flushCarState() {
