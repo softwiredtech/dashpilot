@@ -36,6 +36,12 @@ struct dashpilotApp: App {
         )
     }
 
+    private var keepScreenAwake: Bool {
+        dashboardVisible
+            || dashboardPreviewPresented
+            || (connectionVM.firmwareUpdateManager?.otaInProgress ?? false)
+    }
+
     var body: some Scene {
         WindowGroup {
             GeometryReader { geometry in
@@ -82,6 +88,9 @@ struct dashpilotApp: App {
                     onSkip: { completeOnboarding() }
                 )
                 .environment(connectionVM)
+            }
+            .onChange(of: keepScreenAwake, initial: true) { _, awake in
+                UIApplication.shared.isIdleTimerDisabled = awake
             }
             .onChange(of: scenePhase) { _, phase in
                 guard phase == .active else { return }
