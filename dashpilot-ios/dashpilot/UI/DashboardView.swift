@@ -81,12 +81,10 @@ struct DashboardView: View {
         .statusBar(hidden: true)
         .persistentSystemOverlays(.hidden)
         .onAppear {
-            UIApplication.shared.isIdleTimerDisabled = true
             if dashStream == nil {
                 dashStream = connectionVM.dashStateStream()
             }
         }
-        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
     }
 
     private func switchDashboard(step: Int) {

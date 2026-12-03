@@ -95,6 +95,8 @@ final class FirmwareUpdateManager {
     var otaState: OtaState { ota.state }
     var installedVersion: String? { versionReader.version }
 
+    var otaInProgress: Bool { downloading || otaActive }
+
     private var otaActive: Bool {
         switch ota.state {
         case .connecting, .uploading, .rebooting: return true

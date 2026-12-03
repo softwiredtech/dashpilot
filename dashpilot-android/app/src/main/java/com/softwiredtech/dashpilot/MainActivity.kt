@@ -54,6 +54,7 @@ import androidx.navigation.toRoute
 import androidx.startup.AppInitializer
 import app.rive.runtime.kotlin.RiveInitializer
 import com.softwiredtech.dashpilot.ble.FirmwareUpdateManager
+import com.softwiredtech.dashpilot.ble.OtaState
 import com.softwiredtech.dashpilot.ble.TeslaStatusSource
 import com.softwiredtech.dashpilot.datamodel.dash.DashboardType
 import com.softwiredtech.dashpilot.datamodel.dash.ManifestLoader
@@ -267,6 +268,21 @@ class MainActivity : ComponentActivity() {
                     } else {
                         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                         showSystemBars()
+                    }
+                }
+
+                val otaState = dashkitUpdateManager?.otaState?.collectAsState()?.value ?: OtaState.Idle
+                val downloadProgress = dashkitUpdateManager?.downloadProgress?.collectAsState()?.value
+                val otaInProgress = downloadProgress != null ||
+                    otaState is OtaState.Connecting ||
+                    otaState is OtaState.Uploading ||
+                    otaState is OtaState.Rebooting
+                val keepScreenOn = onDashboard || otaInProgress
+                LaunchedEffect(keepScreenOn) {
+                    if (keepScreenOn) {
+                        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    } else {
+                        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                     }
                 }
 
@@ -594,9 +610,6 @@ class MainActivity : ComponentActivity() {
                             or android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                     )
         }
-
-        // Keep screen on
-        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
     private fun showSystemBars() {
