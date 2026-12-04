@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.edit
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.webkit.WebViewAssetLoader
 import com.softwiredtech.dashpilot.datamodel.dash.DASH_PREFS_NAME
 import com.softwiredtech.dashpilot.datamodel.dash.DashState
@@ -133,6 +134,12 @@ fun WebDashView(
             webView.removeJavascriptInterface("NativeCarState")
             webView.destroy()
         }
+    }
+
+    // Pause the page's animations while the app is off screen; JavaScript keeps running.
+    LifecycleStartEffect(webView) {
+        webView.onResume()
+        onStopOrDispose { webView.onPause() }
     }
 
     LaunchedEffect(pageLoaded) {
