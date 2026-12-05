@@ -7,10 +7,11 @@ import android.bluetooth.BluetoothGattDescriptor
 import android.util.Log
 import com.softwiredtech.dashpilot.datamodel.dash.CarState
 import com.softwiredtech.dashpilot.vehicle.CanFrameDecoder
-import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.sample
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.flow
 import java.util.UUID
 
 @SuppressLint("MissingPermission")
@@ -28,8 +29,15 @@ class DashKitDataSource(
     }
 
     private val _incoming = MutableSharedFlow<CarState>(replay = 1)
-    @OptIn(FlowPreview::class)
-    override val incomingMessages: Flow<CarState> = _incoming.sample(40)
+
+    // At most one state per 40 ms. Unlike sample(), which ticks every period even with no data, this waits only
+    // after a state went out: with no frames (disconnected, waiting for the DashKit) the collector just suspends.
+    override val incomingMessages: Flow<CarState> = flow {
+        _incoming.conflate().collect {
+            emit(it)
+            delay(40)
+        }
+    }
 
     private var currentState = CarState()
 
