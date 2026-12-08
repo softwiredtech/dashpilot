@@ -64,6 +64,8 @@ Values not received yet are `0` / `false`. For speed limit, stop line and energy
 | key | type | meaning |
 |---|---|---|
 | `egoSpeed` | number | speed as the car displays it. Show as-is |
+| `accelPedalPos` | number | accelerator pedal travel in percent, 0–100; unchanged by imperial units. Use only when `accelPedalAvailable` is true |
+| `accelPedalAvailable` | boolean | a valid accelerator-pedal reading has been received; false for missing, truncated, or invalid CAN data |
 | `gear` | 0–4 | 0 unknown, 1 P, 2 R, 3 N, 4 D |
 | `egoSteeringAngle` | degrees | steering wheel angle, negative = left |
 | `leftBlinker`, `rightBlinker` | 0–2 | 0 off, 1 blinking (lamp dark), 2 blinking (lamp lit) |
@@ -121,6 +123,34 @@ The app plays the file's default state machine and resizes the artboard to the s
 [`rive/dash-demo/`](rive/dash-demo/) is a demo dashboard written in Rive markup. It declares every property, so it's a good starting point. `rive dash-apps/rive/dash-demo --once` with the [Rive CLI](https://rive.app) rebuilds `rive/dash_demo.riv`.
 
 To try your own `.riv` on a phone, go to Settings → Developer → **Load Rive File**.
+
+### Kickdown configuration
+
+Optional properties on `DashViewModel` expose the app's saved kickdown settings:
+
+| Property | Type | Value |
+|---|---|---|
+| `kickdownEnabled` | Boolean | Whether the kickdown automation is enabled; default false |
+| `kickdownThreshold` | Number | Accelerator threshold in percent, 10–95; default 80 |
+
+The saved threshold remains available when disabled. Changes update open Rive
+dashboards even while vehicle telemetry is quiet. These values describe the local
+configuration, not whether kickdown is currently engaged or acknowledged by the
+firmware. Compare the threshold with `accelPedalPos` only when `accelPedalAvailable`
+is true.
+
+### Accelerator pedal
+
+Add `accelPedalPos` (**Number**, 0–100) and `accelPedalAvailable` (**Boolean**) to
+`DashViewModel` to display accelerator-pedal travel. Zero with availability true
+means released; availability false means no valid reading, and the number is zero.
+This is pedal position, independently of `powerLevel` (motor power/regen).
+`egoSpeed` is already available as a Number in the car's display units.
+
+The Tesla mappers read `DI_systemStatus.DI_accelPedalPos` (0x118) on the configured
+chassis bus. Demo mode generates sample pedal positions. WebSocket senders
+can supply both keys; omitted keys default to zero/false. Existing Rive files
+without these optional properties continue to work.
 
 ### Tesla interior ambient lighting
 

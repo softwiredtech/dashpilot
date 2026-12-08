@@ -89,7 +89,10 @@ struct CarState {
     double ambientLightingColor = 0;  // Packed RGB (0xRRGGBB).
     double ambientLightingBrightness = 0;
     static constexpr size_t AMBIENT_OFFSET = DOOR_OFFSET + DOOR_COUNT;
-    static constexpr size_t FIELD_COUNT = AMBIENT_OFFSET + 3;
+    double accelPedalPos = 0; // Accelerator pedal travel, 0..100 percent.
+    double accelPedalAvailable = 0;
+    static constexpr size_t PEDAL_OFFSET = AMBIENT_OFFSET + 3;
+    static constexpr size_t FIELD_COUNT = PEDAL_OFFSET + 2;
 
     void toArray(double* out) const {
         // Party bus
@@ -167,5 +170,7 @@ struct CarState {
         out[AMBIENT_OFFSET + 0] = ambientLightingAvailable;
         out[AMBIENT_OFFSET + 1] = ambientLightingColor;
         out[AMBIENT_OFFSET + 2] = ambientLightingBrightness;
+        out[PEDAL_OFFSET] = accelPedalPos;
+        out[PEDAL_OFFSET + 1] = accelPedalAvailable;
     }
 };

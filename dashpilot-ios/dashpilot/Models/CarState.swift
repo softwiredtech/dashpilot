@@ -40,6 +40,8 @@ struct CarState: Codable {
     var ambientLightingAvailable: Bool = false
     var ambientLightingColor: UInt32 = 0 // Packed RGB (0xRRGGBB).
     var ambientLightingBrightness: Float = 0
+    var accelPedalPos: Float = 0 // Accelerator pedal travel, 0..100 percent.
+    var accelPedalAvailable: Bool = false
 
     // Openpilot state
     var madsActive: Bool = false
@@ -109,6 +111,8 @@ struct CarState: Codable {
         ambientLightingAvailable = bridge.ambientLightingAvailable > 0
         ambientLightingColor = bridge.ambientLightingColor
         ambientLightingBrightness = Float(bridge.ambientLightingBrightness)
+        accelPedalPos = Float(bridge.accelPedalPos)
+        accelPedalAvailable = bridge.accelPedalAvailable > 0
         madsActive = bridge.madsActive > 0
         selfdriveActive = bridge.selfdriveActive > 0
         experimentalMode = bridge.experimentalMode > 0
@@ -193,6 +197,8 @@ struct CarState: Codable {
         ambientLightingAvailable = try c.decodeIfPresent(Bool.self, forKey: .ambientLightingAvailable) ?? false
         ambientLightingColor = try c.decodeIfPresent(UInt32.self, forKey: .ambientLightingColor) ?? 0
         ambientLightingBrightness = try c.decodeIfPresent(Float.self, forKey: .ambientLightingBrightness) ?? 0
+        accelPedalPos = try c.decodeIfPresent(Float.self, forKey: .accelPedalPos) ?? 0
+        accelPedalAvailable = try c.decodeIfPresent(Bool.self, forKey: .accelPedalAvailable) ?? false
         madsActive           = try c.decodeIfPresent(Bool.self,  forKey: .madsActive)           ?? false
         selfdriveActive      = try c.decodeIfPresent(Bool.self,  forKey: .selfdriveActive)      ?? false
         experimentalMode     = try c.decodeIfPresent(Bool.self,  forKey: .experimentalMode)     ?? false

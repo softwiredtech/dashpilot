@@ -47,6 +47,7 @@ fun DashboardPreviewScreen(type: String, url: String, onClose: () -> Unit) {
                 displaySettings = settings,
                 currentTime = System.currentTimeMillis(),
                 phoneBattery = 85,
+                kickdownSettings = KickdownSettings(getSportKickdownAutomation(context), getSportKickdownPercent(context)),
                 dataSourceType = DataSourceType.DEMO
             )
         }

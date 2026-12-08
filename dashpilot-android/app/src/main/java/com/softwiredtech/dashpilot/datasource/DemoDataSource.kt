@@ -104,6 +104,8 @@ class DemoDataSource : IDataSource {
             return CarState(
                 egoSteeringAngle = steering,
                 egoSpeed = speed,
+                accelPedalPos = if (braking || speed <= 0f) 0f else (25 + 10 * sin(t * 0.7)).toFloat(),
+                accelPedalAvailable = true,
                 leftBlinker = left,
                 rightBlinker = right,
                 gear = 4f,

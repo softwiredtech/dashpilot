@@ -1,5 +1,6 @@
 import SwiftUI
 import RiveRuntime
+import Combine
 
 enum DevRiveFile {
     static var url: URL {
@@ -44,6 +45,7 @@ struct RiveDashView: View {
                 return
             }
             binder.setSystemDarkMode(colorScheme == .dark)
+            binder.setKickdownSettings(KickdownSettings.fromUserDefaults())
             self.binder = binder
             for await state in incomingMessages {
                 binder.apply(state)
@@ -51,6 +53,10 @@ struct RiveDashView: View {
         }
         .onChange(of: colorScheme) { _, scheme in
             binder?.setSystemDarkMode(scheme == .dark)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+            .receive(on: RunLoop.main)) { _ in
+            binder?.setKickdownSettings(KickdownSettings.fromUserDefaults())
         }
     }
 }
@@ -123,7 +129,10 @@ final class RiveDashBinder {
 
     func apply(_ state: DashState) {
         guard let instance else { return }
-        for (name, value) in state.dashValues(systemDarkMode: systemDarkMode) {
+        // A replayed snapshot may predate a settings edit made while CAN was quiet.
+        var current = state
+        current.kickdownSettings = KickdownSettings.fromUserDefaults()
+        for (name, value) in current.dashValues(systemDarkMode: systemDarkMode) {
             switch (value, types[name]) {
             case (.number(let v), .number):
                 instance.setValue(of: NumberProperty(path: name), to: v)
@@ -136,6 +145,17 @@ final class RiveDashBinder {
             default:
                 break
             }
+        }
+    }
+
+    func setKickdownSettings(_ settings: KickdownSettings) {
+        guard let instance else { return }
+        if types["kickdownEnabled"] == .boolean {
+            instance.setValue(of: BoolProperty(path: "kickdownEnabled"), to: settings.enabled)
+        }
+        if types["kickdownThreshold"] == .number {
+            instance.setValue(of: NumberProperty(path: "kickdownThreshold"),
+                              to: Float(min(95, max(10, settings.thresholdPercent))))
         }
     }
 }

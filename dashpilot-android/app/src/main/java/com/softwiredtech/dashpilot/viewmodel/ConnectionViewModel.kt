@@ -20,6 +20,8 @@ import com.softwiredtech.dashpilot.datamodel.dash.getAutoStartDrive
 import com.softwiredtech.dashpilot.datamodel.dash.setAutoStartDrive
 import com.softwiredtech.dashpilot.navigation.AutoStartDriveGate
 import com.softwiredtech.dashpilot.datamodel.dash.DashState
+import com.softwiredtech.dashpilot.datamodel.dash.KickdownSettings
+import com.softwiredtech.dashpilot.datasource.withKickdownSettings
 import com.softwiredtech.dashpilot.datamodel.dash.DisplaySettings
 import com.softwiredtech.dashpilot.datamodel.dash.PREF_ALWAYS_ON_BLIND_SPOT_MONITOR
 import com.softwiredtech.dashpilot.datamodel.dash.PREF_DARK_MODE
@@ -504,9 +506,13 @@ class ConnectionViewModel : ViewModel() {
                     dataSourceType = dataSourceType
                 )
             }
-            _dashState.value = combined.cacheForConnection(
+            val kickdown = combine(_sportKickdownAutomation, _sportKickdownPercent) { enabled, percent ->
+                KickdownSettings(enabled, percent.coerceIn(10, 95))
+            }
+            _dashState.value = combined.withKickdownSettings(kickdown).cacheForConnection(
                 scope = this,
-                initial = DashState(displaySettings = _displaySettings.value, dataSourceType = dataSourceType)
+                initial = DashState(displaySettings = _displaySettings.value, dataSourceType = dataSourceType,
+                    kickdownSettings = KickdownSettings(_sportKickdownAutomation.value, _sportKickdownPercent.value))
             )
 
             launch(Dispatchers.IO) { ds.connect(manualServerAddress) }

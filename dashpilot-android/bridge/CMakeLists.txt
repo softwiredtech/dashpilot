@@ -70,4 +70,13 @@ target_compile_options(can_subscriptions_test PRIVATE -Wall -Wextra)
 target_compile_definitions(can_subscriptions_test PRIVATE
         DBC_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../app/src/main/assets/vehicles/tesla")
 add_test(NAME can_subscriptions COMMAND can_subscriptions_test)
+add_executable(tesla_accel_pedal_test
+        tests/tesla_accel_pedal_test.cpp
+        ${BRIDGE_ROOT}/dbc/dbc.cc
+        ${BRIDGE_ROOT}/dbc/dbcfile.cc)
+target_include_directories(tesla_accel_pedal_test PRIVATE ${BRIDGE_ROOT})
+target_compile_options(tesla_accel_pedal_test PRIVATE -Wall -Wextra)
+add_test(NAME tesla_accel_pedal COMMAND tesla_accel_pedal_test
+        "${TESLA_DBC_DIR}/bus_1_tesla_vehicle.dbc"
+        "${TESLA_DBC_DIR}/new_gen_juniper.dbc")
 endif()

@@ -7,9 +7,13 @@ fun DashState.dashValues(systemDarkMode: Boolean? = null): Map<String, Any> {
     val c = carState
     val d = displaySettings
     val values = mutableMapOf<String, Any>(
+        "kickdownEnabled" to kickdownSettings.enabled,
+        "kickdownThreshold" to kickdownSettings.thresholdPercent.coerceIn(10, 95).toFloat(),
         "ambientLightingAvailable" to c.ambientLightingAvailable,
         "ambientLightingBrightness" to c.ambientLightingBrightness,
         "egoSpeed" to c.egoSpeed,
+        "accelPedalPos" to c.accelPedalPos,
+        "accelPedalAvailable" to c.accelPedalAvailable,
         "gear" to c.gear,
         "egoSteeringAngle" to c.egoSteeringAngle,
         "leftBlinker" to c.leftBlinker,
