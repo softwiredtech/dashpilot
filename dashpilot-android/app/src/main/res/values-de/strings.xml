@@ -374,4 +374,17 @@
     <string name="dashboard_gallery_hint">Wische zum Durchblättern nach links oder rechts. Die Vorschau verwendet simulierte Fahrdaten.</string>
     <string name="dashboard_preview_close">Vorschau schließen</string>
     <string name="dashboard_gallery_position">%1$d von %2$d</string>
+    <string name="can_bus_device">Gerät</string>
+    <string name="can_bus_tab">CanBus</string>
+    <string name="can_bus_log_hint">Nur empfangene Frames · letzte 500 · neueste zuerst</string>
+    <string name="can_bus_pause">Ansicht pausieren</string>
+    <string name="can_bus_resume">Live-Ansicht fortsetzen</string>
+    <string name="can_bus_clear">Protokoll leeren</string>
+    <string name="can_bus_columns">Zeit (µs)  Bus  ID  DLC  Daten</string>
+    <string name="can_bus_empty">Warte auf CAN-Nachrichten…</string>
+    <string name="can_bus_changes_only">Nur Änderungen anzeigen</string>
+    <string name="can_bus_message_filter">Nachrichtenfilter</string>
+    <string name="can_bus_filter_hint">DAS_status, 0x399 oder 921</string>
+    <string name="can_bus_clear_filter">Filter löschen</string>
+    <string name="can_bus_no_matches">Keine passenden empfangenen Frames.</string>
 </resources>

@@ -54,6 +54,7 @@ enum DashKitGatt {
 /// access to a protected characteristic — there is no explicit bond step.
 @Observable
 final class DashKitBleManager: NSObject {
+    let canBusLog = CanBusLog()
 
     // A connection attempt is one scan + connect cycle. Retry a few times with
     // a pause in between (DashKit may be mid-reboot, or the previous link may

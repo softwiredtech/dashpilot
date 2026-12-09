@@ -379,4 +379,17 @@
 
     <!-- Navigation, dashboard gallery, and command categories -->
     <string name="dashboard_gallery_position">%1$d of %2$d</string>
+    <string name="can_bus_device">Device</string>
+    <string name="can_bus_tab">CanBus</string>
+    <string name="can_bus_log_hint">Received frames only · latest 500 · newest first</string>
+    <string name="can_bus_pause">Pause view</string>
+    <string name="can_bus_resume">Resume live view</string>
+    <string name="can_bus_clear">Clear log</string>
+    <string name="can_bus_columns">Time (µs)  Bus  ID  DLC  Data</string>
+    <string name="can_bus_empty">Waiting for CAN messages…</string>
+    <string name="can_bus_changes_only">Only show changes</string>
+    <string name="can_bus_message_filter">Message filter</string>
+    <string name="can_bus_filter_hint">DAS_status, 0x399 or 921</string>
+    <string name="can_bus_clear_filter">Clear filter</string>
+    <string name="can_bus_no_matches">No matching received frames.</string>
 </resources>

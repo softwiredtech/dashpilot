@@ -19,6 +19,7 @@ struct DashKitSettingsView: View {
     @State private var showRebootDialog = false
     @State private var pairStatus: String?
     @State private var rebootStatus: String?
+    @State private var selectedSection = 0
 
     private var connected: Bool {
         bleManager.connectionState == .connected
@@ -26,11 +27,19 @@ struct DashKitSettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
-            firmwareInfoSection
-            FirmwareUpdateSection(updateManager: updateManager, connected: connected)
-            pairingSection
-            maintenanceSection
+            if connected {
+                SegmentedSelector(options: ["Device", "CanBus"], selection: $selectedSection, background: .dashSurface)
+            }
+            if connected && selectedSection == 1 {
+                CanBusLogView(log: bleManager.canBusLog)
+            } else {
+                firmwareInfoSection
+                FirmwareUpdateSection(updateManager: updateManager, connected: connected)
+                pairingSection
+                maintenanceSection
+            }
         }
+        .onChange(of: connected) { _, value in if !value { selectedSection = 0 } }
         // On connect, read the installed version and check for updates.
         .task(id: connected) {
             guard connected else { return }

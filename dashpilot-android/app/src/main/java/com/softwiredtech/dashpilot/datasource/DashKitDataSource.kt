@@ -87,6 +87,7 @@ class DashKitDataSource(
     private fun parseAndEmit(payload: ByteArray) {
         if (payload.isEmpty()) return
         val frames = parseCanPacket(payload)
+        frames.forEach(manager.canBusLog::append)
         if (frames.isNotEmpty()) {
             currentState = decoder.decodeFrames(frames) ?: return
         }

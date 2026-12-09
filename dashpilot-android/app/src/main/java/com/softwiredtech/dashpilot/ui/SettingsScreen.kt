@@ -70,6 +70,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -777,6 +778,8 @@ private fun DashKitSettingsContent(
 ) {
     val connectionState by bleManager.connectionState.collectAsState()
     val connected = connectionState == ConnectionStatus.Connected
+    var dashKitTab by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(connected) { if (!connected) dashKitTab = 0 }
 
     // On connect, read the installed version and check the server for updates.
     LaunchedEffect(connectionState) {
@@ -784,6 +787,18 @@ private fun DashKitSettingsContent(
             updateManager.start()
             updateManager.checkForUpdate()
         }
+    }
+
+    if (connected) {
+        SegmentedSelector(
+            options = listOf(stringResource(R.string.can_bus_device), stringResource(R.string.can_bus_tab)),
+            selected = dashKitTab, onSelect = { dashKitTab = it }, containerColor = DarkColors.Surface
+        )
+        Spacer(Modifier.height(16.dp))
+    }
+    if (connected && dashKitTab == 1) {
+        CanBusLogView(bleManager.canBusLog)
+        return
     }
 
     FirmwareInfoSection(updateManager, connected)

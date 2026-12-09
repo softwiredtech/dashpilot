@@ -82,6 +82,7 @@ class DashKitBleManager(internal val context: Context) {
 
     private val _connectionState = MutableStateFlow<ConnectionStatus>(ConnectionStatus.Disconnected)
     val connectionState: StateFlow<ConnectionStatus> = _connectionState
+    val canBusLog = CanBusLog()
 
     var gatt: BluetoothGatt? = null
         private set

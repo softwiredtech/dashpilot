@@ -51,6 +51,7 @@ final class DashKitDataSource: IDataSource {
             dbcContents.append(content)
             busIndices.append(CInt(bus))
         }
+        manager.canBusLog.setMessageCatalog(CanBusMessageCatalog(buses: busIndices.map { Int($0) }, contents: dbcContents))
         decoder = dbcContents.withCStringArray { dbcPtrs in
             busIndices.withUnsafeBufferPointer { busBuf in
                 bridge_create_vehicle_decoder(dbcPtrs, busBuf.baseAddress, Int32(dbcContents.count), vehicleType)
@@ -83,7 +84,7 @@ final class DashKitDataSource: IDataSource {
     private func parseAndEmit(_ payload: Data) {
         decoderLock.lock()
         defer { decoderLock.unlock() }
-        guard let decoder, !payload.isEmpty else { return }
+        guard !payload.isEmpty else { return }
         let bytes = [UInt8](payload)
         let count = Int(bytes[0])
         var offset = 1
@@ -91,7 +92,8 @@ final class DashKitDataSource: IDataSource {
         var decodedAny = false
         for _ in 0..<count {
             guard offset + 4 <= bytes.count else { break }
-            // Timestamp is currently unused by the decoder; skip it.
+            let timestamp = UInt32(bytes[offset]) | (UInt32(bytes[offset + 1]) << 8)
+                | (UInt32(bytes[offset + 2]) << 16) | (UInt32(bytes[offset + 3]) << 24)
             offset += 4
             guard offset < bytes.count else { break }
             let bus = Int(bytes[offset])
@@ -106,10 +108,14 @@ final class DashKitDataSource: IDataSource {
             let len = Int(bytes[offset])
             offset += 1
             guard offset + len <= bytes.count else { break }
-            bytes[offset..<(offset + len)].withUnsafeBufferPointer { buf in
-                bridge_decode_can_frame(decoder, Int32(bus), addr, buf.baseAddress, Int32(len), &state)
+            manager.canBusLog.append(timestampMicros: timestamp, bus: bus, address: addr,
+                                     data: Array(bytes[offset..<(offset + len)]))
+            if let decoder {
+                bytes[offset..<(offset + len)].withUnsafeBufferPointer { buf in
+                    bridge_decode_can_frame(decoder, Int32(bus), addr, buf.baseAddress, Int32(len), &state)
+                }
+                decodedAny = true
             }
-            decodedAny = true
             offset += len
         }
         guard decodedAny else { return }
