@@ -55,6 +55,13 @@ class DashKitBleManager(internal val context: Context) {
         private const val SCAN_TIMEOUT_MS = 15_000L
         private const val CONNECT_TIMEOUT_MS = 10_000L
         private const val RETRY_DELAY_MS = 2_000L
+        private const val DISCOVERY_PAUSE_MS = 150L
+
+        // DashKit build id: read before any other GATT op to decide whether Android's GATT cache is still valid.
+        private val BUILD_SVC_UUID = UUID.fromString("CADA0400-CA00-B1E0-B0D6-C000AA0100A1")
+        private val BUILD_CHR_UUID = UUID.fromString("CADA0401-CA00-B1E0-B0D6-C000AA0100A1")
+        private const val PREFS = "dashkit_ble"
+        private const val PREF_GATT_BUILD = "gatt_build_id"
 
         // A drop this soon after reaching Connected is treated as a setup
         // failure rather than a mid-session loss. Encryption is only initiated
@@ -115,6 +122,10 @@ class DashKitBleManager(internal val context: Context) {
     // auto-reconnect after an unexpected drop.
     @Volatile
     private var attemptCount = 0
+
+    // The DashKit of the last connection, for a direct reconnect.
+    @Volatile
+    private var lastDevice: BluetoothDevice? = null
 
     // Stale-bond recovery. If DashKit no longer holds the key matching our OS
     // bond (its bond store was erased, or this phone's entry was evicted), every
@@ -179,8 +190,40 @@ class DashKitBleManager(internal val context: Context) {
 
     private val retryRunnable = Runnable {
         if (!userInitiatedDisconnect && _connectionState.value == ConnectionStatus.Connecting) {
+            connectOrScan()
+        }
+    }
+
+    // First attempt of a cycle connects to the bonded DashKit directly (as iOS does); later attempts scan.
+    private fun connectOrScan() {
+        val device = if (attemptCount == 0 && pendingGatt == null && gatt == null) {
+            (lastDevice ?: bondedDashKit())?.takeIf {
+                try { it.bondState == BluetoothDevice.BOND_BONDED } catch (_: SecurityException) { false }
+            }
+        } else null
+        if (device != null) {
+            Log.d(TAG, "Reconnecting straight to the bonded DashKit")
+            crashlytics.log("BLE: direct reconnect to the bonded DashKit")
+            attemptCount++
+            connectTo(device)
+        } else {
             startScan()
         }
+    }
+
+    private fun bondedDashKit(): BluetoothDevice? =
+        try {
+            context.getSystemService(android.bluetooth.BluetoothManager::class.java)
+                ?.adapter?.takeIf { it.isEnabled }
+                ?.bondedDevices?.firstOrNull { it.name == DEVICE_NAME }
+        } catch (_: SecurityException) {
+            null
+        }
+
+    private fun connectTo(device: BluetoothDevice) {
+        handler.removeCallbacks(scanTimeoutRunnable)
+        pendingGatt = device.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
+        handler.postDelayed(connectTimeoutRunnable, CONNECT_TIMEOUT_MS)
     }
 
     private val scanTimeoutRunnable = Runnable {
@@ -272,12 +315,7 @@ class DashKitBleManager(internal val context: Context) {
             Log.d(TAG, "Found DashKit: ${result.device.address}")
             crashlytics.log("BLE: found DashKit, connecting")
             stopScan()
-            handler.removeCallbacks(scanTimeoutRunnable)
-            pendingGatt = result.device.connectGatt(
-                context, false, gattCallback,
-                android.bluetooth.BluetoothDevice.TRANSPORT_LE
-            )
-            handler.postDelayed(connectTimeoutRunnable, CONNECT_TIMEOUT_MS)
+            connectTo(result.device)
         }
 
         override fun onScanFailed(errorCode: Int) {
@@ -301,6 +339,7 @@ class DashKitBleManager(internal val context: Context) {
                 pendingGatt = null
                 Log.d(TAG, "Connected to GATT server")
                 crashlytics.log("BLE: GATT connected (bondState=${g.device.bondState})")
+                lastDevice = g.device
                 gatt = g
                 discoveryStarted = false
                 g.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH)
@@ -425,7 +464,7 @@ class DashKitBleManager(internal val context: Context) {
                     _connectionState.value = ConnectionStatus.Connecting
                     forEachListener { it.onDisconnected() }
                     attemptCount = 0  // fresh retry budget for the reconnect
-                    startScan()
+                    connectOrScan()
                     return
                 }
                 _connectionState.value = ConnectionStatus.Disconnected
@@ -453,22 +492,11 @@ class DashKitBleManager(internal val context: Context) {
                 _connectionState.value = ConnectionStatus.Error(context.getString(R.string.ble_service_discovery_failed))
                 return
             }
-            Log.d(TAG, "Discovered ${g.services.size} services:")
-            for (s in g.services) {
-                Log.d(TAG, "  service: ${s.uuid}")
-                for (c in s.characteristics) {
-                    Log.d(TAG, "    char: ${c.uuid} props=${c.properties}")
-                }
-            }
-            crashlytics.log("BLE: connected (${g.services.size} services, mtu=$mtu)")
-            attemptCount = 0
-            connectedAtMs = android.os.SystemClock.elapsedRealtime()
-            _connectionState.value = ConnectionStatus.Connected
-            forEachListener { it.onServicesReady(g) }
-            // Immediate first ping: the firmware only arms its timeout once
-            // one arrives.
-            handler.removeCallbacks(pingRunnable)
-            handler.post(pingRunnable)
+            if (g !== gatt) return
+            if (cacheCheck == CacheCheck.DONE) { servicesReady(g); return }
+            // Cache check before anything else touches a handle.
+            val build = g.getService(BUILD_SVC_UUID)?.getCharacteristic(BUILD_CHR_UUID)
+            if (build != null) readBuildId(g, build) else onBuildId(g, null)
         }
 
         override fun onDescriptorWrite(g: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
@@ -511,6 +539,11 @@ class DashKitBleManager(internal val context: Context) {
             value: ByteArray,
             status: Int
         ) {
+            if (characteristic.uuid == BUILD_CHR_UUID && buildReadPending && g === gatt) {
+                buildReadPending = false
+                onBuildId(g, if (status == BluetoothGatt.GATT_SUCCESS && value.size == 8) value.toHex() else null)
+                return
+            }
             forEachListener { it.onCharacteristicRead(g, characteristic, value, status) }
         }
 
@@ -522,27 +555,86 @@ class DashKitBleManager(internal val context: Context) {
             status: Int
         ) {
             @Suppress("DEPRECATION")
-            val value = characteristic.value ?: ByteArray(0)
-            forEachListener { it.onCharacteristicRead(g, characteristic, value, status) }
+            onCharacteristicRead(g, characteristic, characteristic.value ?: ByteArray(0), status)
         }
     }
 
-    // Runs once the link is bonded: clear Android's stale GATT cache, then
-    // request the MTU which (in onMtuChanged) kicks off service discovery.
+    // Discovery done and the cache checked: the session is up.
+    private fun servicesReady(g: BluetoothGatt) {
+        Log.d(TAG, "Discovered ${g.services.size} services:")
+        for (s in g.services) {
+            Log.d(TAG, "  service: ${s.uuid}")
+            for (c in s.characteristics) {
+                Log.d(TAG, "    char: ${c.uuid} props=${c.properties}")
+            }
+        }
+        crashlytics.log("BLE: connected (${g.services.size} services, mtu=$mtu)")
+        attemptCount = 0
+        connectedAtMs = android.os.SystemClock.elapsedRealtime()
+        _connectionState.value = ConnectionStatus.Connected
+        forEachListener { it.onServicesReady(g) }
+        // Immediate first ping: the firmware only arms its timeout once
+        // one arrives.
+        handler.removeCallbacks(pingRunnable)
+        handler.post(pingRunnable)
+    }
+
+    // Keep Android's GATT cache unless the DashKit build id changed (handles can move between builds).
+    private enum class CacheCheck { CACHED, REFRESHED, DONE }
+    private var cacheCheck = CacheCheck.DONE
+    // No timeout of our own: a read the DashKit never answers ends in Android's ATT timeout and a disconnect.
+    @Volatile
+    private var buildReadPending = false
+    // False if the last refresh() failed: then a fresh id is not stored, so the next connect checks again.
+    private var refreshed = true
+    private val prefs by lazy { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
+
+    // Android keeps one GATT cache per device, so the id is stored per DashKit.
+    private fun buildKey(g: BluetoothGatt) = "${PREF_GATT_BUILD}_${g.device.address}"
+
+    private fun readBuildId(g: BluetoothGatt, ch: BluetoothGattCharacteristic) {
+        buildReadPending = true
+        @Suppress("DEPRECATION")
+        if (!g.readCharacteristic(ch)) { buildReadPending = false; onBuildId(g, null) }
+    }
+
+    // id null: no build id service, or the read failed.
+    private fun onBuildId(g: BluetoothGatt, id: String?) {
+        if (cacheCheck == CacheCheck.CACHED) {
+            if (id == null || id != prefs.getString(buildKey(g), null)) {
+                refreshAndRediscover(g, "DashKit build $id")
+                return
+            }
+            Log.d(TAG, "GATT cache kept (DashKit build $id)")
+        } else if (id != null && refreshed) {
+            prefs.edit().putString(buildKey(g), id).apply()
+        }
+        cacheCheck = CacheCheck.DONE
+        servicesReady(g)
+    }
+
+    private fun ByteArray.toHex() = joinToString("") { "%02x".format(it) }
+
+    private fun refreshAndRediscover(g: BluetoothGatt, why: String) {
+        Log.d(TAG, "Clearing the GATT cache: $why")
+        crashlytics.log("BLE: GATT cache cleared ($why)")
+        cacheCheck = CacheCheck.REFRESHED
+        refreshed = try {
+            g.javaClass.getMethod("refresh").invoke(g) as? Boolean ?: false
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not clear GATT cache: ${e.message}")
+            false
+        }
+        handler.postDelayed({ if (gatt === g) g.discoverServices() }, DISCOVERY_PAUSE_MS)
+    }
+
+    // Once bonded: MTU first, so discovery and the cache check run with large ATT PDUs.
     private fun startDiscovery(g: BluetoothGatt) {
         if (discoveryStarted) return
         discoveryStarted = true
-        try {
-            val refresh = g.javaClass.getMethod("refresh")
-            val result = refresh.invoke(g) as Boolean
-            Log.d(TAG, "GATT cache refresh: $result")
-        } catch (e: Exception) {
-            Log.w(TAG, "Could not clear GATT cache: ${e.message}")
-        }
-        // Delay to let cache clear take effect, then request MTU
-        handler.postDelayed({
-            g.requestMtu(512)
-        }, 600)
+        buildReadPending = false
+        cacheCheck = CacheCheck.CACHED
+        if (!g.requestMtu(512)) g.discoverServices()  // stack busy: discover at the default MTU
     }
 
     fun connect() {
@@ -554,7 +646,7 @@ class DashKitBleManager(internal val context: Context) {
         bondResetDone = false
         userInitiatedDisconnect = false
         registerBondReceiver()
-        startScan()
+        connectOrScan()
     }
 
     // BluetoothDevice.removeBond is a hidden API but stable since API 19 and
