@@ -373,17 +373,18 @@
     <string name="dashboard_gallery_hint">Lapozáshoz húzd balra vagy jobbra. Az előnézet szimulált vezetési adatokat használ.</string>
     <string name="dashboard_preview_close">Előnézet bezárása</string>
     <string name="dashboard_gallery_position">%1$d / %2$d</string>
-    <string name="can_bus_device">Eszköz</string>
-    <string name="can_bus_tab">CanBus</string>
+    <string name="can_bus_inspector">CAN-ellenőrző</string>
+    <string name="can_bus_close">Bezárás</string>
     <string name="can_bus_log_hint">Csak fogadott keretek · legutóbbi 500 · legújabb elöl</string>
+    <string name="can_bus_subscription_hint">Az extra azonosítók ideiglenesek; a műszerfal azonosítói aktívak maradnak. Régebbi firmware csak hardveresen szűrt azonosítókat továbbíthat.</string>
+    <string name="can_bus_message_filter">Üzenet- vagy jelnév / CAN-azonosító</string>
+    <string name="can_bus_select">DBC-üzenetek kiválasztása (keresés fent)</string>
+    <string name="can_bus_add">Azonosító hozzáadása</string>
+    <string name="can_bus_filter_failed">Érvénytelen azonosító vagy megtelt a szűrő. A kiválasztás nem változott.</string>
+    <string name="can_bus_changes_only">Csak változások megjelenítése</string>
     <string name="can_bus_pause">Nézet szüneteltetése</string>
     <string name="can_bus_resume">Élő nézet folytatása</string>
     <string name="can_bus_clear">Napló törlése</string>
     <string name="can_bus_columns">Idő (µs)  Busz  ID  DLC  Adatok</string>
-    <string name="can_bus_empty">Várakozás CAN-üzenetekre…</string>
-    <string name="can_bus_changes_only">Csak változások megjelenítése</string>
-    <string name="can_bus_message_filter">Üzenetszűrő</string>
-    <string name="can_bus_filter_hint">DAS_status, 0x399 vagy 921</string>
-    <string name="can_bus_clear_filter">Szűrő törlése</string>
-    <string name="can_bus_no_matches">Nincs megfelelő fogadott keret.</string>
+    <string name="can_bus_empty">Várakozás megfelelő CAN-üzenetekre…</string>
 </resources>

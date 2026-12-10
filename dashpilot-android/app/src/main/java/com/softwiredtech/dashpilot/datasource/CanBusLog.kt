@@ -3,66 +3,90 @@ package com.softwiredtech.dashpilot.datasource
 import java.util.ArrayDeque
 import java.util.Locale
 
-data class CanBusLogEntry(val id: Long, val timestampMicros: Long, val bus: Int,
-    val address: Int, val byteCount: Int, val hexData: String, val messageName: String? = null,
-    val signalNames: Set<String> = emptySet()) {
-    fun line(): String = String.format(Locale.ROOT, "%10d  %d  %08X  %2d  %s",
-        timestampMicros, bus, address, byteCount, hexData)
+data class CanBusLogEntry(val id: Long, val frame: RawCanFrame) {
+    val key = CanBusId(frame.bus, frame.address)
+    val line: String by lazy {
+        val hex = frame.data.joinToString(" ") { "%02X".format(it.toInt() and 255) }
+        String.format(Locale.ROOT, "%10d  %d  %08X  %2d  %s",
+            frame.timestampMicros, frame.bus, frame.address, frame.data.size, hex)
+    }
 }
 
 data class CanBusLogSnapshot(
     val all: List<CanBusLogEntry> = emptyList(),
-    val changes: List<CanBusLogEntry> = emptyList(),
-    val messageNames: Set<String> = emptySet()
-)
+    val changes: List<CanBusLogEntry> = emptyList()
+) {
+    fun lines(query: String, changesOnly: Boolean, catalog: CanBusMessageCatalog): List<Pair<Long, String>> {
+        val id = canBusAddress(query)
+        val matches = if (id == null && query.isNotBlank()) catalog.search(query) else emptySet()
+        return (if (changesOnly) changes else all).filter {
+            query.isBlank() || if (id != null) it.key.address == id else it.key in matches
+        }.map { it.id to it.line }
+    }
+}
 
-/** A session-owned, bounded receive log. UI polling never runs on the BLE callback. */
 class CanBusLog(private val capacity: Int = 500) {
     init { require(capacity > 0) }
-    private val entries = ArrayDeque<Pair<Long, RawCanFrame>>()
-    private val changes = ArrayDeque<Pair<Long, RawCanFrame>>()
-    // Bound comparison history too, including for extended CAN IDs.
-    private val lastPayloads = LinkedHashMap<Long, ByteArray>()
+    private val entries = ArrayDeque<CanBusLogEntry>()
+    private val changes = ArrayDeque<CanBusLogEntry>()
+    private val lastPayloads = LinkedHashMap<CanBusId, ByteArray>()
     private var nextId = 0L
-    private var catalog = CanBusMessageCatalog.empty()
-    @Synchronized fun setMessageCatalog(value: CanBusMessageCatalog) { catalog = value }
+    @Volatile var recording = false
+        private set
+    var catalogProvider: () -> String = { "" }
+    var subscriptionWriter: (Set<CanBusId>) -> Boolean = { false }
+    private val subscriptionLock = Any()
+    private var extra = emptySet<CanBusId>()
+
+    fun subscribe(value: Set<CanBusId>): Boolean = synchronized(subscriptionLock) {
+        if (!recording && value.isNotEmpty()) return false
+        if (!subscriptionWriter(value)) return false
+        extra = value
+        true
+    }
+
+    fun refreshSubscriptions(): Boolean = synchronized(subscriptionLock) {
+        subscriptionWriter(if (recording) extra else emptySet())
+    }
+    private var catalog: CanBusMessageCatalog? = null
+
+    @Synchronized fun start(): CanBusMessageCatalog {
+        recording = true
+        return catalog ?: CanBusMessageCatalog(catalogProvider()).also { catalog = it }
+    }
+
+    fun stop() {
+        synchronized(this) {
+            if (!recording) return
+            recording = false
+            clear()
+        }
+        synchronized(subscriptionLock) {
+            extra = emptySet()
+            subscriptionWriter(extra)
+        }
+    }
 
     @Synchronized fun append(frame: RawCanFrame) {
-        val key = (frame.bus.toLong() shl 32) or (frame.address.toLong() and 0xFFFFFFFFL)
+        if (!recording) return
+        val key = CanBusId(frame.bus, frame.address)
         val previous = lastPayloads[key]
-        val changed = previous == null || !previous.contentEquals(frame.data)
-        val owned = RawCanFrame(frame.bus, frame.address, frame.data.copyOf(), frame.timestampMicros)
         if (previous == null && lastPayloads.size == capacity) lastPayloads.remove(lastPayloads.keys.first())
-        lastPayloads[key] = owned.data
-        val entry = nextId++ to owned
+        lastPayloads[key] = frame.data
+        val entry = CanBusLogEntry(nextId++, frame)
         if (entries.size == capacity) entries.removeFirst()
         entries.addLast(entry)
-        if (changed) {
+        if (previous == null || !previous.contentEquals(frame.data)) {
             if (changes.size == capacity) changes.removeFirst()
             changes.addLast(entry)
         }
     }
 
-    fun snapshot(changesOnly: Boolean = false): List<CanBusLogEntry> =
-        capture().let { if (changesOnly) it.changes else it.all }
+    @Synchronized fun capture() = CanBusLogSnapshot(entries.toList().asReversed(), changes.toList().asReversed())
 
-    fun capture(): CanBusLogSnapshot {
-        val (all, changed, definitions) = synchronized(this) { Triple(entries.toList(), changes.toList(), catalog) }
-        return CanBusLogSnapshot(format(all, definitions), format(changed, definitions), definitions.messageNames)
+    @Synchronized fun clear() {
+        entries.clear()
+        changes.clear()
+        lastPayloads.clear()
     }
-
-    private fun format(copy: List<Pair<Long, RawCanFrame>>, definitions: CanBusMessageCatalog): List<CanBusLogEntry> =
-        copy.asReversed().map { (id, frame) ->
-            CanBusLogEntry(id, frame.timestampMicros, frame.bus, frame.address, frame.data.size,
-                buildString(frame.data.size * 3) {
-                    frame.data.forEachIndexed { index, byte ->
-                        if (index > 0) append(' ')
-                        val value = byte.toInt() and 0xFF
-                        append("0123456789ABCDEF"[value ushr 4])
-                        append("0123456789ABCDEF"[value and 15])
-                    }
-                }, definitions.name(frame.bus, frame.address), definitions.signalNames(frame.bus, frame.address))
-        }
-
-    @Synchronized fun clear() { entries.clear(); changes.clear(); lastPayloads.clear() }
 }

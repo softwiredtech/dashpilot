@@ -5,6 +5,7 @@
 #include "car/car_state.h"
 #include "car/car_state_mapper.h"
 #include "car/cars/tesla.h"
+#include <algorithm>
 #include <vector>
 #include <memory>
 #include <string>
@@ -31,11 +32,20 @@ public:
     // The CAN filter payload a DashKit needs for this vehicle (see
     // car/can_subscriptions.h); empty if the vehicle type has no mapper.
     // Probes with a throwaway mapper so the live one keeps its state.
-    std::vector<uint8_t> canFilterPayload() const {
+    std::vector<uint8_t> canFilterPayload(const std::vector<std::pair<int, uint32_t>>& extra = {}) const {
         auto probe = createMapper(vehicleType_);
         if (!probe) return {};
-        return encodeCanFilter(probeCanSubscriptions(parsers_, *probe));
+        auto subscriptions = probeCanSubscriptions(parsers_, *probe);
+        for (const auto& [bus, id] : extra) {
+            if (bus < 0 || bus > 3 || id > 0x1FFFFFFF) return {};
+            subscriptions.emplace_back(bus, id);
+        }
+        std::sort(subscriptions.begin(), subscriptions.end());
+        subscriptions.erase(std::unique(subscriptions.begin(), subscriptions.end()), subscriptions.end());
+        return encodeCanFilter(subscriptions);
     }
+
+    std::string messageCatalog() const { return parsers_.messageCatalog(); }
 
     void updateFrame(int bus, uint32_t address, const uint8_t* data, size_t len) {
         parsers_.updateFrame(bus, address, data, len);

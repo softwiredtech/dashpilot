@@ -69,7 +69,6 @@ import com.softwiredtech.dashpilot.datasource.DataSourceType
 import com.softwiredtech.dashpilot.datasource.cacheForConnection
 import com.softwiredtech.dashpilot.datasource.ConnectionStatus
 import com.softwiredtech.dashpilot.datasource.IDataSource
-import com.softwiredtech.dashpilot.datasource.CanBusMessageCatalog
 import com.softwiredtech.dashpilot.datasource.DashKitBleManager
 import com.softwiredtech.dashpilot.datasource.DashKitDataSource
 import com.softwiredtech.dashpilot.datasource.DemoDataSource
@@ -447,7 +446,6 @@ class ConnectionViewModel : ViewModel() {
             val ds = when (dataSourceType) {
                 DataSourceType.DASHKIT -> {
                     val manager = DashKitBleManager(context)
-                    manager.canBusLog.setMessageCatalog(CanBusMessageCatalog.fromDbcs(profile.busIndices, profile.dbcContents))
                     _bleManager.value = manager
                     launch {
                         var bleStarted = false

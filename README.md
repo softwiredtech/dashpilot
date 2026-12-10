@@ -36,6 +36,10 @@ The app connects as a client to `ws://<ip>:8080`, where `<ip>` is the address yo
 
 Support for reading the car through a [comma](https://comma.ai) device running openpilot has been removed from `main`. It lives on in the [`comma-data-source`](https://github.com/softwiredtech/dashpilot/tree/comma-data-source) branch, which is not actively maintained.
 
+## Developer CAN inspector
+
+While connected to DashKit, open Settings → Developer → CAN inspector. Search the loaded DBC's message or signal names to select extra receive IDs, or add a bus and decimal/hex CAN ID manually. These temporary subscriptions are added to the mapper's existing list and removed when the inspector closes or the app backgrounds. Recording runs only while visible; pausing freezes the view. Older firmware may still restrict reception through its hardware filters.
+
 ## Repo structure
 
 | folder | |

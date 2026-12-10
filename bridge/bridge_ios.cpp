@@ -98,4 +98,22 @@ int bridge_can_filter_payload(void* decoderPtr, uint8_t* out, int capacity) {
     return static_cast<int>(payload.size());
 }
 
+const char* bridge_can_message_catalog(void* decoder) {
+    static thread_local std::string catalog;
+    catalog = decoder ? static_cast<VehicleDecoder*>(decoder)->messageCatalog() : "";
+    return catalog.c_str();
+}
+
+int bridge_can_inspector_filter(void* decoder, const int* buses, const uint32_t* ids,
+                                int count, uint8_t* out, int capacity) {
+    if (!decoder || !out || capacity <= 0 || count < 0 || count > 128) return 0;
+    if (count && (!buses || !ids)) return 0;
+    std::vector<std::pair<int, uint32_t>> extra;
+    for (int i = 0; i < count; ++i) extra.emplace_back(buses[i], ids[i]);
+    const auto payload = static_cast<VehicleDecoder*>(decoder)->canFilterPayload(extra);
+    if (payload.empty() || payload.size() > static_cast<size_t>(capacity)) return 0;
+    std::memcpy(out, payload.data(), payload.size());
+    return static_cast<int>(payload.size());
+}
+
 }

@@ -36,6 +36,19 @@ public:
         }
     }
 
+    std::string messageCatalog() const {
+        std::string out;
+        for (const auto& [bus, dbc] : busDbcFiles_) {
+            for (const auto& [address, message] : dbc->getMessages()) {
+                out += std::to_string(bus) + "\t" + std::to_string(address & 0x1FFFFFFF)
+                    + "\t" + message.name;
+                for (const auto* signal : message.getSignals()) out += "\t" + signal->name;
+                out += "\n";
+            }
+        }
+        return out;
+    }
+
     void updateFrame(int bus, uint32_t address, const uint8_t* data, size_t len) {
         uint64_t key = frameKey(bus, address);
         auto& stored = latestFrames_[key];

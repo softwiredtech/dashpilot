@@ -94,6 +94,11 @@ void bridge_decode_can_frame(void* decoder, int bus, uint32_t address, const uin
 // 0 if there is nothing to subscribe to or it does not fit in `capacity`.
 int bridge_can_filter_payload(void* decoder, uint8_t* out, int capacity);
 
+// Tab-separated bus, decimal ID, message and signal names; one row per message.
+const char* bridge_can_message_catalog(void* decoder);
+int bridge_can_inspector_filter(void* decoder, const int* buses, const uint32_t* ids,
+                                int count, uint8_t* out, int capacity);
+
 #ifdef __cplusplus
 }
 #endif

@@ -40,6 +40,12 @@ class CanFrameDecoder(
         return bridge.nativeCanFilterPayload(decoderHandle)
     }
 
+    @Synchronized fun messageCatalog(): String =
+        if (decoderHandle == 0L) "" else bridge.nativeCanMessageCatalog(decoderHandle)
+
+    @Synchronized fun inspectorFilter(pairs: IntArray): ByteArray =
+        if (decoderHandle == 0L) byteArrayOf() else bridge.nativeCanInspectorFilter(decoderHandle, pairs)
+
     @Synchronized fun destroy() {
         bridge.nativeDestroyVehicleDecoder(decoderHandle)
         decoderHandle = 0
