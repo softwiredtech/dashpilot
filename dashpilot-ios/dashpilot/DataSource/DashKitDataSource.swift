@@ -158,6 +158,13 @@ extension DashKitDataSource: DashKitGattListener {
               let peripheral = service.peripheral,
               let filter = service.characteristics?
                   .first(where: { $0.uuid == DashKitGatt.filterCharacteristic }) else { return }
+        // Two devices: which one sends the commands. Older firmware rejects it.
+        if let control = service.characteristics?
+            .first(where: { $0.uuid == DashKitGatt.controlCharacteristic }) {
+            let controls = UserDefaults.standard.object(forKey: VehicleControl.keyDashKitControl) as? Bool ?? true
+            peripheral.writeValue(VehicleControl.payload(opcode: VehicleControl.cmdBleRole, value: controls ? 0 : 1),
+                                  for: control, type: .withResponse)
+        }
         var buffer = [UInt8](repeating: 0, count: 512)
         let capacity = Int32(buffer.count)
         var length = 0
