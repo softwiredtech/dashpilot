@@ -77,6 +77,8 @@ typedef struct {
     double ambientLightingAvailable;
     uint32_t ambientLightingColor;
     double ambientLightingBrightness;
+    double accelPedalPos;
+    double accelPedalAvailable;
 } BridgeCarState;
 
 // Vehicle decoder

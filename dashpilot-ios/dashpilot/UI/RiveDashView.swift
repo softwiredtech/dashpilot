@@ -1,5 +1,6 @@
 import SwiftUI
 import RiveRuntime
+import Combine
 
 enum DevRiveFile {
     static var url: URL {
@@ -44,6 +45,7 @@ struct RiveDashView: View {
                 return
             }
             binder.setSystemDarkMode(colorScheme == .dark)
+            binder.setKickdownSettings(KickdownSettings.fromUserDefaults())
             self.binder = binder
             for await state in incomingMessages {
                 binder.apply(state)
@@ -51,6 +53,10 @@ struct RiveDashView: View {
         }
         .onChange(of: colorScheme) { _, scheme in
             binder?.setSystemDarkMode(scheme == .dark)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+            .receive(on: RunLoop.main)) { _ in
+            binder?.setKickdownSettings(KickdownSettings.fromUserDefaults())
         }
     }
 }
@@ -68,6 +74,8 @@ final class RiveDashBinder {
     private let instance: ViewModelInstance?
     private let types: [String: ViewModelProperty.DataType]
     private var systemDarkMode = false
+    private var kickdownSettings = KickdownSettings()
+    private var latestState = DashState()
 
     private init(rive: Rive, instance: ViewModelInstance?, types: [String: ViewModelProperty.DataType]) {
         self.rive = rive
@@ -122,8 +130,9 @@ final class RiveDashBinder {
     }
 
     func apply(_ state: DashState) {
+        latestState = state
         guard let instance else { return }
-        for (name, value) in state.dashValues(systemDarkMode: systemDarkMode) {
+        for (name, value) in state.dashValues(systemDarkMode: systemDarkMode, kickdownSettings: kickdownSettings) {
             switch (value, types[name]) {
             case (.number(let v), .number):
                 instance.setValue(of: NumberProperty(path: name), to: v)
@@ -137,5 +146,10 @@ final class RiveDashBinder {
                 break
             }
         }
+    }
+
+    func setKickdownSettings(_ settings: KickdownSettings) {
+        kickdownSettings = settings
+        apply(latestState)
     }
 }

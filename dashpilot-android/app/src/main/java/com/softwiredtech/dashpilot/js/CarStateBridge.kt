@@ -14,6 +14,8 @@ class CarStateBridge(
 
     @Volatile private var egoSteeringAngle: Float = 0f
     @Volatile private var egoSpeed: Float = 0f
+    @Volatile private var accelPedalPos: Float = 0f
+    @Volatile private var accelPedalAvailable: Boolean = false
     @Volatile private var leftBlinker: Float = 0f
     @Volatile private var rightBlinker: Float = 0f
     @Volatile private var gear: Float = 0f
@@ -75,6 +77,8 @@ class CarStateBridge(
     fun update(state: CarState) {
         egoSteeringAngle = state.egoSteeringAngle
         egoSpeed = state.egoSpeed
+        accelPedalPos = state.accelPedalPos
+        accelPedalAvailable = state.accelPedalAvailable
         leftBlinker = state.leftBlinker
         rightBlinker = state.rightBlinker
         gear = state.gear
@@ -124,6 +128,8 @@ class CarStateBridge(
 
     @JavascriptInterface fun getEgoSteeringAngle(): Float = egoSteeringAngle
     @JavascriptInterface fun getEgoSpeed(): Float = egoSpeed
+    @JavascriptInterface fun getAccelPedalPos(): Float = accelPedalPos
+    @JavascriptInterface fun isAccelPedalAvailable(): Boolean = accelPedalAvailable
     @JavascriptInterface fun getLeftBlinker(): Float = leftBlinker
     @JavascriptInterface fun getRightBlinker(): Float = rightBlinker
     @JavascriptInterface fun getGear(): Float = gear

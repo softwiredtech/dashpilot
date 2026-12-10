@@ -2,6 +2,10 @@
     <!-- The host writes these by name every frame. Keep every name and type exactly as is. -->
     <ViewModel defaultInstanceId="1:2" name="DashViewModel" id="1:1">
         <ViewModelPropertyNumber name="egoSpeed" id="1:10"/>
+        <ViewModelPropertyNumber name="accelPedalPos" id="1:41"/>
+        <ViewModelPropertyNumber name="kickdownThreshold" id="1:42"/>
+        <ViewModelPropertyBoolean name="kickdownEnabled" id="1:62"/>
+        <ViewModelPropertyBoolean name="accelPedalAvailable" id="1:61"/>
         <ViewModelPropertyNumber name="gear" id="1:11"/>
         <ViewModelPropertyNumber name="egoSteeringAngle" id="1:12"/>
         <ViewModelPropertyNumber name="leftBlinker" id="1:13"/>
@@ -47,6 +51,10 @@
 
         <ViewModelInstance exports="true" name="Default" id="1:2">
             <ViewModelInstanceNumber propertyValue="72" viewModelPropertyId="1:10"/>
+            <ViewModelInstanceNumber propertyValue="25" viewModelPropertyId="1:41"/>
+            <ViewModelInstanceNumber propertyValue="80" viewModelPropertyId="1:42"/>
+            <ViewModelInstanceBoolean propertyValue="false" viewModelPropertyId="1:62"/>
+            <ViewModelInstanceBoolean propertyValue="true" viewModelPropertyId="1:61"/>
             <ViewModelInstanceNumber propertyValue="4" viewModelPropertyId="1:11"/>
             <ViewModelInstanceNumber propertyValue="-12" viewModelPropertyId="1:12"/>
             <ViewModelInstanceNumber propertyValue="0" viewModelPropertyId="1:13"/>

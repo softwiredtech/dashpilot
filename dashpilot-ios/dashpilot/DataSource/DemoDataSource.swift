@@ -146,6 +146,8 @@ final class DemoDataSource: IDataSource {
         s.maxDischargePower = 300
         s.packVoltage = Float(380 + sin(t * 0.2) * 5)
         let braking = phase >= cruise2End && phase < approachEnd
+        s.accelPedalPos = braking || s.egoSpeed <= 0 ? 0 : Float(25 + 10 * sin(t * 0.7))
+        s.accelPedalAvailable = true
         s.packCurrent = braking ? -s.egoSpeed * 1.2 : s.egoSpeed * 0.4
         let kw = s.packVoltage * s.packCurrent / 1000
         s.powerLevel = max(-1, min(kw / (kw >= 0 ? s.maxDischargePower : s.maxRegenPower), 1)) * 100

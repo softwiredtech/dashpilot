@@ -8,13 +8,17 @@ enum DashValue {
 }
 
 extension DashState {
-    func dashValues(systemDarkMode: Bool? = nil) -> [(String, DashValue)] {
+    func dashValues(systemDarkMode: Bool? = nil, kickdownSettings: KickdownSettings = KickdownSettings()) -> [(String, DashValue)] {
         let c = carState
         let d = displaySettings
         var values: [(String, DashValue)] = [
+            ("kickdownEnabled", .bool(kickdownSettings.enabled)),
+            ("kickdownThreshold", .number(Float(min(95, max(10, kickdownSettings.thresholdPercent))))),
             ("ambientLightingAvailable", .bool(c.ambientLightingAvailable)),
             ("ambientLightingBrightness", .number(c.ambientLightingBrightness)),
             ("egoSpeed", .number(c.egoSpeed)),
+            ("accelPedalPos", .number(c.accelPedalPos)),
+            ("accelPedalAvailable", .bool(c.accelPedalAvailable)),
             ("gear", .number(c.gear)),
             ("egoSteeringAngle", .number(c.egoSteeringAngle)),
             ("leftBlinker", .number(c.leftBlinker)),

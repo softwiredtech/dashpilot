@@ -65,6 +65,14 @@ private:
     char pending_[CarState::VIN_LENGTH] = {};
 };
 
+static inline void updateAccelPedal(const CANParsers& cp, CarState& cs, int bus) {
+    uint64_t raw = 0;
+    // DI_systemStatus (0x118), byte 4, 0.4% per bit. 251..255 are outside the valid range.
+    const bool valid = cp.getRaw(bus, "DI_systemStatus", "DI_accelPedalPos", &raw, 8) && raw <= 250;
+    cs.accelPedalAvailable = valid ? 1 : 0;
+    cs.accelPedalPos = valid ? raw * 0.4 : 0;
+}
+
 static inline double powerLevel(const CarState& cs) {
     if (cs.packVoltage <= 0 || cs.maxDischargePower <= 0 || cs.maxRegenPower <= 0) return 0;
     double kw = cs.packVoltage * cs.packCurrent / 1000.0;
@@ -159,6 +167,7 @@ struct BlinkerHold {
 class TeslaDashKitMapper : public CarStateMapper {
 public:
     void update(const CANParsers &cp, CarState &cs) override {
+        updateAccelPedal(cp, cs, 0);
         cs.egoSteeringAngle = cp.get(0, "SCCM_steeringAngleSensor", "SCCM_steeringAngle");
         cs.gear = cp.get(0, "DI_systemStatus", "DI_gear");
         cs.egoSpeed = cp.get(0, "DI_speed", "DI_uiSpeed");
@@ -239,6 +248,7 @@ private:
 class TeslaJuniperMapper : public CarStateMapper {
 public:
     void update(const CANParsers &cp, CarState &cs) override {
+        updateAccelPedal(cp, cs, 0);
         cs.egoSteeringAngle = cp.get(1, "SCCM_steeringAngleSensor", "SCCM_steeringAngle");
         cs.gear = cp.get(0, "DI_systemStatus", "DI_gear");
         cs.egoSpeed = cp.get(0, "DI_speed", "DI_uiSpeed");

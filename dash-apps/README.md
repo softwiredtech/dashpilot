@@ -64,6 +64,8 @@ Values not received yet are `0` / `false`. For speed limit, stop line and energy
 | key | type | meaning |
 |---|---|---|
 | `egoSpeed` | number | speed as the car displays it. Show as-is |
+| `accelPedalPos` | number | accelerator pedal travel in percent, 0–100; unchanged by imperial units. Use only when `accelPedalAvailable` is true |
+| `accelPedalAvailable` | boolean | a valid accelerator-pedal reading has been received; false for missing, truncated, or invalid CAN data |
 | `gear` | 0–4 | 0 unknown, 1 P, 2 R, 3 N, 4 D |
 | `egoSteeringAngle` | degrees | steering wheel angle, negative = left |
 | `leftBlinker`, `rightBlinker` | 0–2 | 0 off, 1 blinking (lamp dark), 2 blinking (lamp lit) |
@@ -121,6 +123,19 @@ The app plays the file's default state machine and resizes the artboard to the s
 [`rive/dash-demo/`](rive/dash-demo/) is a demo dashboard written in Rive markup. It declares every property, so it's a good starting point. `rive dash-apps/rive/dash-demo --once` with the [Rive CLI](https://rive.app) rebuilds `rive/dash_demo.riv`.
 
 To try your own `.riv` on a phone, go to Settings → Developer → **Load Rive File**.
+
+### Accelerator pedal and kickdown
+
+Optional `DashViewModel` properties on Android and iOS:
+
+| key | type | meaning |
+|---|---|---|
+| `accelPedalPos` | Number | pedal travel, 0–100% |
+| `accelPedalAvailable` | Boolean | valid pedal reading; false when unavailable |
+| `kickdownEnabled` | Boolean | saved kickdown setting, not current activation |
+| `kickdownThreshold` | Number | saved threshold, clamped to 10–95%; default 80% |
+
+Tesla pedal readings come from `DI_systemStatus.DI_accelPedalPos` (0x118).
 
 ### Tesla interior ambient lighting
 
