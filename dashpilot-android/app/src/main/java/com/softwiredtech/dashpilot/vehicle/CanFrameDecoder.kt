@@ -113,6 +113,8 @@ class CanFrameDecoder(
                 ambientLightingBrightness = values[60].toFloat(),
                 accelPedalPos = values[61].toFloat(),
                 accelPedalAvailable = values[62] > 0,
+                gestureFingers = values[63].toInt(),
+                gestureSeq = values[64].toInt(),
             )
         }
 

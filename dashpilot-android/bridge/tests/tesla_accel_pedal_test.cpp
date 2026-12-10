@@ -42,7 +42,7 @@ static void check(const char* path, const char* profile, int bus) {
 
 int main(int argc, char** argv) {
     if (argc != 3) return 1;
-    static_assert(CarState::FIELD_COUNT == 63);
+    static_assert(CarState::PEDAL_OFFSET == 61 && CarState::FIELD_COUNT == 65);
     check(argv[1], "dashkit", 0);
     check(argv[2], "tesla_juniper", 0);
 }

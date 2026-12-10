@@ -92,7 +92,11 @@ struct CarState {
     double accelPedalPos = 0; // Accelerator pedal travel, 0..100 percent.
     double accelPedalAvailable = 0;
     static constexpr size_t PEDAL_OFFSET = AMBIENT_OFFSET + 3;
-    static constexpr size_t FIELD_COUNT = PEDAL_OFFSET + 2;
+    // Last 3-5 finger tap (TapGesture); gestureSeq counts taps.
+    double gestureFingers = 0;
+    double gestureSeq = 0;
+    static constexpr size_t GESTURE_OFFSET = PEDAL_OFFSET + 2;
+    static constexpr size_t FIELD_COUNT = GESTURE_OFFSET + 2;
 
     void toArray(double* out) const {
         // Party bus
@@ -172,5 +176,8 @@ struct CarState {
         out[AMBIENT_OFFSET + 2] = ambientLightingBrightness;
         out[PEDAL_OFFSET] = accelPedalPos;
         out[PEDAL_OFFSET + 1] = accelPedalAvailable;
+
+        out[GESTURE_OFFSET + 0] = gestureFingers;
+        out[GESTURE_OFFSET + 1] = gestureSeq;
     }
 };

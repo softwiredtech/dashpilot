@@ -50,6 +50,7 @@ import com.softwiredtech.dashpilot.ui.controls.vehicleControls
 import com.softwiredtech.dashpilot.ui.theme.DarkColors
 import androidx.compose.ui.res.stringResource
 import com.softwiredtech.dashpilot.R
+import com.softwiredtech.dashpilot.api.HomeAssistantWebhooks
 
 @Composable
 fun ControlScreen(
@@ -60,6 +61,10 @@ fun ControlScreen(
     onSetFingerAction: (fingers: Int, id: String?) -> Unit,
     onChangeFingerCount: (from: Int, to: Int) -> Unit,
     onRemoveFingerAction: (fingers: Int) -> Unit,
+    haHooks: List<HomeAssistantWebhooks.Hook>,
+    onAddHaHook: (label: String, url: String) -> Boolean,
+    onUpdateHaHook: (hookId: String, label: String, url: String) -> Boolean,
+    onDeleteHaHook: (hookId: String) -> Unit,
     onBack: () -> Unit,
     isRoot: Boolean = false
 ) {
@@ -107,11 +112,20 @@ fun ControlScreen(
                     onToggleCategory = { id ->
                         expandedCategories = if (id in expandedCategories) expandedCategories - id
                         else expandedCategories + id
+                    },
+                    homeAssistant = {
+                        HomeAssistantSection(
+                            hooks = haHooks,
+                            onAdd = onAddHaHook,
+                            onUpdate = onUpdateHaHook,
+                            onDelete = onDeleteHaHook
+                        )
                     }
                 )
             } else {
                 MultiTouchSection(
                     fingerActions = fingerActions,
+                    haHooks = haHooks,
                     onSetFingerAction = onSetFingerAction,
                     onChangeFingerCount = onChangeFingerCount,
                     onRemoveFingerAction = onRemoveFingerAction
@@ -128,7 +142,8 @@ private fun ControlsTab(
     pinnedControlId: String?,
     onTogglePin: (String) -> Unit,
     expandedCategories: List<String>,
-    onToggleCategory: (String) -> Unit
+    onToggleCategory: (String) -> Unit,
+    homeAssistant: @Composable () -> Unit
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         if (!enabled) {
@@ -182,6 +197,7 @@ private fun ControlsTab(
                     }
                 }
             }
+            homeAssistant()
         }
 
         Spacer(modifier = Modifier.height(20.dp))

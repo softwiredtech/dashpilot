@@ -203,6 +203,7 @@ class MainActivity : ComponentActivity() {
                 val sportKickdownPercent by connectionVM.sportKickdownPercent.collectAsState()
                 val acSwing by connectionVM.acSwing.collectAsState()
                 val fingerActions by connectionVM.fingerActions.collectAsState()
+                val haWebhooks by connectionVM.haWebhooks.collectAsState()
                 val navBackStackEntry by navController.currentBackStackEntryAsState()
                 val drivingDashboardVisible = navBackStackEntry?.destination?.hasRoute<DashboardRoute>() == true
                 val previewVisible = navBackStackEntry?.destination?.hasRoute<DashboardPreviewRoute>() == true
@@ -438,6 +439,12 @@ class MainActivity : ComponentActivity() {
                                     onRemoveFingerAction = { fingers ->
                                         connectionVM.removeFingerAction(context, fingers)
                                     },
+                                    haHooks = haWebhooks,
+                                    onAddHaHook = { label, url -> connectionVM.addHaWebhook(context, label, url) },
+                                    onUpdateHaHook = { hookId, label, url ->
+                                        connectionVM.updateHaWebhook(context, hookId, label, url)
+                                    },
+                                    onDeleteHaHook = { connectionVM.deleteHaWebhook(context, it) },
                                     onBack = { navController.popBackStack() }
                                 )
                             }

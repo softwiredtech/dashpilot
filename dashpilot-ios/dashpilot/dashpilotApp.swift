@@ -54,6 +54,21 @@ struct dashpilotApp: App {
                     }
                 }
             }
+            .overlay(alignment: .bottom) {
+                if let message = connectionVM.haMessage {
+                    Text(message)
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .background(Color.dashSurfaceSelected)
+                        .clipShape(Capsule())
+                        .padding(.bottom, 48)
+                        .transition(.opacity)
+                        .allowsHitTesting(false)
+                }
+            }
+            .animation(.easeInOut(duration: 0.2), value: connectionVM.haMessage)
             .tint(.dashAccent)
             .environment(connectionVM)
             .environment(\.dashboardPreviewPresented, $dashboardPreviewPresented)

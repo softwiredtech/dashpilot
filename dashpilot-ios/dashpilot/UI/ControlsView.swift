@@ -66,6 +66,7 @@ struct ControlsView: View {
                 ForEach(ControlCategory.allCases) { category in
                     categorySection(category)
                 }
+                HomeAssistantSection()
             }
 
             Spacer().frame(height: 20)

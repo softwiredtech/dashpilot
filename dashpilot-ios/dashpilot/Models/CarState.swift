@@ -73,6 +73,10 @@ struct CarState: Codable {
     var trunkPosition: Float = 0
     var frunkOpen: Float = 0
 
+    // Last 3-5 finger tap; a change of gestureSeq is a new tap.
+    var gestureFingers: Int = 0
+    var gestureSeq: Int = 0
+
     init() {}
 
     init(from bridge: BridgeCarState) {
@@ -136,6 +140,8 @@ struct CarState: Codable {
         trunkOpen = Float(bridge.trunkOpen)
         trunkPosition = Float(bridge.trunkPosition)
         frunkOpen = Float(bridge.frunkOpen)
+        gestureFingers = Int(bridge.gestureFingers)
+        gestureSeq = Int(bridge.gestureSeq)
     }
 
     private static let kmToMiles: Float = 0.621371
