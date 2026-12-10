@@ -108,9 +108,18 @@ object VehicleControl {
     const val DOOR_REAR_LEFT: Int = 2
     const val DOOR_REAR_RIGHT: Int = 3
 
+    // Two devices: 0 = this one sends the commands, 1 = dashboard only. Per connection.
+    const val CMD_BLE_ROLE: Int = 0x4F
+
     /** Bind (or clear, with actionValue 0) an N-finger tap to a control action. */
     fun sendFingerAction(manager: DashKitBleManager, fingers: Int, actionValue: Int): Boolean =
         send(manager, CMD_MULTI_FINGER_ACTION, (fingers shl 8) or (actionValue and 0xFF))
+
+    /** This device sends the commands (true) or only shows the dashboard (false). Retried while GATT is busy. */
+    fun sendBleRole(manager: DashKitBleManager, controls: Boolean) =
+        manager.writeCommandWithRetry(
+            SERVICE_UUID, CONTROL_CHAR_UUID, payload(CMD_BLE_ROLE, if (controls) 0 else 1), TAG, "BLE role"
+        )
 
     /** Enable or disable the firmware's auto wiper-off automation. */
     fun sendWiperOff(manager: DashKitBleManager, enabled: Boolean): Boolean =
