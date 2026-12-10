@@ -74,6 +74,8 @@ final class RiveDashBinder {
     private let instance: ViewModelInstance?
     private let types: [String: ViewModelProperty.DataType]
     private var systemDarkMode = false
+    private var kickdownSettings = KickdownSettings()
+    private var latestState = DashState()
 
     private init(rive: Rive, instance: ViewModelInstance?, types: [String: ViewModelProperty.DataType]) {
         self.rive = rive
@@ -128,11 +130,9 @@ final class RiveDashBinder {
     }
 
     func apply(_ state: DashState) {
+        latestState = state
         guard let instance else { return }
-        // A replayed snapshot may predate a settings edit made while CAN was quiet.
-        var current = state
-        current.kickdownSettings = KickdownSettings.fromUserDefaults()
-        for (name, value) in current.dashValues(systemDarkMode: systemDarkMode) {
+        for (name, value) in state.dashValues(systemDarkMode: systemDarkMode, kickdownSettings: kickdownSettings) {
             switch (value, types[name]) {
             case (.number(let v), .number):
                 instance.setValue(of: NumberProperty(path: name), to: v)
@@ -149,13 +149,7 @@ final class RiveDashBinder {
     }
 
     func setKickdownSettings(_ settings: KickdownSettings) {
-        guard let instance else { return }
-        if types["kickdownEnabled"] == .boolean {
-            instance.setValue(of: BoolProperty(path: "kickdownEnabled"), to: settings.enabled)
-        }
-        if types["kickdownThreshold"] == .number {
-            instance.setValue(of: NumberProperty(path: "kickdownThreshold"),
-                              to: Float(min(95, max(10, settings.thresholdPercent))))
-        }
+        kickdownSettings = settings
+        apply(latestState)
     }
 }

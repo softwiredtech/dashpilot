@@ -8,22 +8,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AccelPedalBindingTest {
-    @Test fun missingReadingDiffersFromReleasedPedal() {
-        val missing = DashState().dashValues()
-        assertEquals(0f, missing["accelPedalPos"])
-        assertEquals(false, missing["accelPedalAvailable"])
-        val released = DashState(carState = CarState(accelPedalAvailable = true)).dashValues()
-        assertEquals(0f, released["accelPedalPos"])
-        assertEquals(true, released["accelPedalAvailable"])
+    @Test fun distinguishesMissingFromReleasedPedal() {
+        for (available in listOf(false, true)) {
+            val values = DashState(carState = CarState(accelPedalAvailable = available)).dashValues()
+            assertEquals(0f, values["accelPedalPos"])
+            assertEquals(available, values["accelPedalAvailable"])
+        }
     }
 
-    @Test fun nativeArrayReachesRiveAndWebBindingsWithoutChangingExistingFields() {
+    @Test fun bindsNativePedalToRiveAndWeb() {
         val values = DoubleArray(CarState.FIELD_COUNT)
         values[1] = 87.0
         values[60] = 65.0
         values[61] = 75.2
         values[62] = 1.0
-        val car = CanFrameDecoder.arrayToCarState(values)
+        val car = CanFrameDecoder.arrayToCarState(values).toImperial()
         val rive = DashState(carState = car).dashValues()
         assertEquals(87f, rive["egoSpeed"])
         assertEquals(65f, car.ambientLightingBrightness)
@@ -35,9 +34,4 @@ class AccelPedalBindingTest {
         assertTrue(web.isAccelPedalAvailable())
     }
 
-    @Test fun imperialConversionLeavesPedalPercentageUnchanged() {
-        val car = CarState(accelPedalPos = 42.4f, accelPedalAvailable = true).toImperial()
-        assertEquals(42.4f, car.accelPedalPos, 0.001f)
-        assertTrue(car.accelPedalAvailable)
-    }
 }

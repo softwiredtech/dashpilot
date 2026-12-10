@@ -1,6 +1,5 @@
 package com.softwiredtech.dashpilot.datamodel.dash
 
-/** Local saved configuration, not confirmation that the firmware has applied it. */
 data class KickdownSettings(val enabled: Boolean = false, val thresholdPercent: Int = 80)
 
 data class DashState(

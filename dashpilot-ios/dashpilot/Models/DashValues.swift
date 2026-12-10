@@ -8,7 +8,7 @@ enum DashValue {
 }
 
 extension DashState {
-    func dashValues(systemDarkMode: Bool? = nil) -> [(String, DashValue)] {
+    func dashValues(systemDarkMode: Bool? = nil, kickdownSettings: KickdownSettings = KickdownSettings()) -> [(String, DashValue)] {
         let c = carState
         let d = displaySettings
         var values: [(String, DashValue)] = [

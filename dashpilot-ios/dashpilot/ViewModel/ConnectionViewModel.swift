@@ -249,8 +249,7 @@ final class ConnectionViewModel {
                     displaySettings: settings,
                     phoneBattery: batteryLevel >= 0 ? Int(batteryLevel * 100) : -1,
                     currentTime: Int64(Date().timeIntervalSince1970 * 1000),
-                    dataSourceType: self.activeSourceType,
-                    kickdownSettings: KickdownSettings.fromUserDefaults()
+                    dataSourceType: self.activeSourceType
                 )
                 self.latestDashState = state
                 for continuation in self.dashSubscribers.values {

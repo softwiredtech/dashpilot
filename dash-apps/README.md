@@ -124,33 +124,18 @@ The app plays the file's default state machine and resizes the artboard to the s
 
 To try your own `.riv` on a phone, go to Settings → Developer → **Load Rive File**.
 
-### Kickdown configuration
+### Accelerator pedal and kickdown
 
-Optional properties on `DashViewModel` expose the app's saved kickdown settings:
+Optional `DashViewModel` properties on Android and iOS:
 
-| Property | Type | Value |
+| key | type | meaning |
 |---|---|---|
-| `kickdownEnabled` | Boolean | Whether the kickdown automation is enabled; default false |
-| `kickdownThreshold` | Number | Accelerator threshold in percent, 10–95; default 80 |
+| `accelPedalPos` | Number | pedal travel, 0–100% |
+| `accelPedalAvailable` | Boolean | valid pedal reading; false when unavailable |
+| `kickdownEnabled` | Boolean | saved kickdown setting, not current activation |
+| `kickdownThreshold` | Number | saved threshold, clamped to 10–95%; default 80% |
 
-The saved threshold remains available when disabled. Changes update open Rive
-dashboards even while vehicle telemetry is quiet. These values describe the local
-configuration, not whether kickdown is currently engaged or acknowledged by the
-firmware. Compare the threshold with `accelPedalPos` only when `accelPedalAvailable`
-is true.
-
-### Accelerator pedal
-
-Add `accelPedalPos` (**Number**, 0–100) and `accelPedalAvailable` (**Boolean**) to
-`DashViewModel` to display accelerator-pedal travel. Zero with availability true
-means released; availability false means no valid reading, and the number is zero.
-This is pedal position, independently of `powerLevel` (motor power/regen).
-`egoSpeed` is already available as a Number in the car's display units.
-
-The Tesla mappers read `DI_systemStatus.DI_accelPedalPos` (0x118) on the configured
-chassis bus. Demo mode generates sample pedal positions. WebSocket senders
-can supply both keys; omitted keys default to zero/false. Existing Rive files
-without these optional properties continue to work.
+Tesla pedal readings come from `DI_systemStatus.DI_accelPedalPos` (0x118).
 
 ### Tesla interior ambient lighting
 
