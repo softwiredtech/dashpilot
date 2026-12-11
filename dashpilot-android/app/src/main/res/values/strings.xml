@@ -287,6 +287,31 @@
     <string name="automations_action">action:</string>
     <string name="automations_remove">Remove</string>
     <string name="automations_add_trigger">Add trigger</string>
+    <string name="automations_ha_action">Home Assistant webhook</string>
+    <string name="automations_ha_name">Name</string>
+    <string name="automations_ha_name_hint">Open garage</string>
+    <string name="automations_ha_url">Webhook URL</string>
+    <string name="automations_ha_url_help">Paste the URL from the automation\'s Webhook trigger. It is stored encrypted on this phone, shown masked, and never sent to the DashKit.</string>
+    <string name="automations_ha_url_invalid">Use the https address ending in /api/webhook/ and the webhook ID.</string>
+    <string name="automations_ha_save">Save</string>
+    <string name="automations_ha_cancel">Cancel</string>
+    <string name="automations_ha_test">Send</string>
+    <string name="automations_ha_sent">Sent to Home Assistant</string>
+    <string name="automations_ha_http_error">Home Assistant answered %1$d</string>
+    <string name="automations_ha_failed">Could not reach Home Assistant</string>
+    <string name="automations_ha_not_set">No webhook URL saved</string>
+    <string name="automations_ha_action_named">Home Assistant: %1$s</string>
+    <string name="automations_ha_hint">Add Home Assistant webhooks in Controls to use them here.</string>
+    <string name="commands_ha_title">Home Assistant</string>
+    <string name="commands_ha_subtitle">Webhooks saved here can be bound to multi-finger taps in Multi-touch.</string>
+    <string name="commands_ha_add">Add webhook</string>
+    <string name="commands_ha_unnamed">Unnamed webhook</string>
+    <string name="commands_ha_edit">Edit</string>
+    <string name="commands_ha_delete">Delete</string>
+    <string name="commands_ha_delete_title">Delete webhook?</string>
+    <string name="commands_ha_delete_body">Taps bound to this webhook are removed too.</string>
+    <string name="commands_ha_url_new">New webhook URL (optional)</string>
+    <string name="commands_ha_url_keep">Leave the URL empty to keep the saved one.</string>
 
     <!-- Climate -->
     <string name="climate_title">Climate</string>

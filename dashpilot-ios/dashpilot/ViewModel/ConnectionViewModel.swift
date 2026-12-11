@@ -42,6 +42,56 @@ final class ConnectionViewModel {
     private var connectTask: Task<Void, Never>?
     private var startupDiscoveryStarted = false
 
+    // MARK: - Home Assistant webhooks
+
+    private(set) var haHooks: [HomeAssistantWebhooks.Hook] = HomeAssistantWebhooks.list()
+
+    /// Result of the last webhook call, shown briefly.
+    private(set) var haMessage: String?
+    @ObservationIgnored private var haMessageTask: Task<Void, Never>?
+
+    func reloadHaWebhooks() {
+        haHooks = HomeAssistantWebhooks.list()
+    }
+
+    func addHaWebhook(label: String, url: String) -> Bool {
+        let ok = HomeAssistantWebhooks.add(label: label, url: url) != nil
+        reloadHaWebhooks()
+        return ok
+    }
+
+    func updateHaWebhook(id: String, label: String, url: String) -> Bool {
+        let ok = HomeAssistantWebhooks.update(id: id, label: label, url: url)
+        reloadHaWebhooks()
+        return ok
+    }
+
+    /// Deletes a webhook and every tap bound to it.
+    func deleteHaWebhook(id: String) {
+        HomeAssistantWebhooks.delete(id: id)
+        reloadHaWebhooks()
+        let controlId = HomeAssistantWebhooks.controlId(id)
+        let raw = UserDefaults.standard.string(forKey: "finger_actions") ?? ""
+        let kept = MultiTouchSection.parseFingerActions(raw).filter { $0.controlId != controlId }
+        UserDefaults.standard.set(MultiTouchSection.serializeFingerActions(kept), forKey: "finger_actions")
+    }
+
+    func showHaResult(_ result: HomeAssistantWebhooks.Result) {
+        haMessage = result.message
+        haMessageTask?.cancel()
+        haMessageTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(2.5))
+            guard !Task.isCancelled else { return }
+            self?.haMessage = nil
+        }
+    }
+
+    private func haHookId(forFingers fingers: Int) -> String? {
+        let raw = UserDefaults.standard.string(forKey: "finger_actions") ?? ""
+        let binding = MultiTouchSection.parseFingerActions(raw).first { $0.fingerCount == fingers }
+        return HomeAssistantWebhooks.hookId(of: binding?.controlId)
+    }
+
     /// Returns a stream of `DashState` updates for one view. Each caller gets
     /// an independent stream, so one view leaving (its task being cancelled)
     /// tears down only its own subscription — not the pipeline feeding the
@@ -231,7 +281,27 @@ final class ConnectionViewModel {
         connectTask = Task { @MainActor [weak self] in
             guard let self else { return }
             UIDevice.current.isBatteryMonitoringEnabled = true
+            var lastGestureSeq: Int?
+            var lastFiredAt: TimeInterval = 0
             for await carState in ds.incomingMessages {
+                if resyncDashKit {
+                    let seq = carState.gestureSeq
+                    let previous = lastGestureSeq
+                    lastGestureSeq = seq
+                    let fingers = carState.gestureFingers
+                    // nil previous: the first value is not a tap
+                    if let previous, seq != previous, let hookId = self.haHookId(forFingers: fingers) {
+                        // Same 1.5 s lockout as the firmware.
+                        let now = ProcessInfo.processInfo.systemUptime
+                        if now - lastFiredAt >= 1.5 {
+                            lastFiredAt = now
+                            Task { @MainActor [weak self] in
+                                let result = await HomeAssistantWebhooks.fire(id: hookId, fingers: fingers)
+                                self?.showHaResult(result)
+                            }
+                        }
+                    }
+                }
                 if self.connectionStatus != .connected &&
                     (!resyncDashKit || self.bleManager?.connectionState == .connected) {
                     self.connectionStatus = .connected

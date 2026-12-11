@@ -164,6 +164,28 @@ struct BlinkerHold {
     }
 };
 
+// 3-5 finger taps on the car's screen (UI_status2): a tap ends when the finger count drops to 0.
+class TapGesture {
+public:
+    void update(const CANParsers& cp, int bus, CarState& cs) {
+        double points = cp.get(bus, "UI_status2", "UI_activeTouchPoints");
+        if (points >= 1.0 && points <= 10.0) {
+            if (points > peak_) peak_ = points;
+            return;
+        }
+        if (points == 0.0 && peak_ > 0.0) {
+            if (peak_ >= 3.0 && peak_ <= 5.0) {
+                cs.gestureFingers = peak_;
+                cs.gestureSeq += 1.0;
+            }
+            peak_ = 0.0;
+        }
+    }
+
+private:
+    double peak_ = 0.0;
+};
+
 class TeslaDashKitMapper : public CarStateMapper {
 public:
     void update(const CANParsers &cp, CarState &cs) override {
@@ -235,9 +257,11 @@ public:
                 if (v < 4.045) *battOfMux[tpmsIndex] = v;  // raw 0xFF (4.05 V) = not available
             }
         }
+        tap_.update(cp, 0, cs);
     }
 
 private:
+    TapGesture tap_;
     BlinkerHold leftBlinkerHold_;
     BlinkerHold rightBlinkerHold_;
     TeslaVinUpdater vin_;
@@ -282,9 +306,11 @@ public:
 
         updateVehicleBus(cp, cs);
         vin_.update(cp, cs);
+        tap_.update(cp, 0, cs);
     }
 
 private:
+    TapGesture tap_;
     BlinkerHold leftBlinkerHold_;
     BlinkerHold rightBlinkerHold_;
     TeslaVinUpdater vin_;
