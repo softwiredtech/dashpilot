@@ -282,9 +282,16 @@ struct SettingsView: View {
 
     // MARK: - Developer Section
 
+    @State private var showingCanInspector = false
+
     private var developerSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             sectionTitle("Developer")
+            if let manager = connectionVM.bleManager, manager.connectionState == .connected {
+                Button("CAN inspector") { showingCanInspector = true }
+                    .sheet(isPresented: $showingCanInspector) { CanBusLogView(log: manager.canBusLog) }
+            }
+
 
             Button {
                 pickingRiveFile = true

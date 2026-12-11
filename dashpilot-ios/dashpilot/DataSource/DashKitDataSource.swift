@@ -57,6 +57,24 @@ final class DashKitDataSource: IDataSource {
             }
         }
 
+        manager.canBusLog.catalogProvider = { [weak self] in
+            guard let self else { return "" }
+            self.decoderLock.lock()
+            defer { self.decoderLock.unlock() }
+            return String(cString: bridge_can_message_catalog(self.decoder))
+        }
+        manager.canBusLog.subscriptionWriter = { [weak self] extra in
+            guard let self, extra.count <= 128 else { return false }
+            var buses = extra.map { Int32($0.bus) }
+            var ids = extra.map(\.address)
+            var buffer = [UInt8](repeating: 0, count: 512)
+            self.decoderLock.lock()
+            let length = bridge_can_inspector_filter(self.decoder, &buses, &ids, Int32(extra.count), &buffer, 512)
+            self.decoderLock.unlock()
+            guard length > 0 else { return false }
+            self.manager.writeCanFilter(Data(buffer.prefix(Int(length))))
+            return true
+        }
         manager.addGattListener(self)
         manager.connect()
     }
@@ -64,6 +82,7 @@ final class DashKitDataSource: IDataSource {
     func disconnect() {
         manager.removeGattListener(self)
         continuation?.finish()
+        manager.canBusLog.stop()
         decoderLock.lock()
         if let decoder {
             bridge_destroy_vehicle_decoder(decoder)
@@ -83,7 +102,7 @@ final class DashKitDataSource: IDataSource {
     private func parseAndEmit(_ payload: Data) {
         decoderLock.lock()
         defer { decoderLock.unlock() }
-        guard let decoder, !payload.isEmpty else { return }
+        guard !payload.isEmpty else { return }
         let bytes = [UInt8](payload)
         let count = Int(bytes[0])
         var offset = 1
@@ -91,7 +110,8 @@ final class DashKitDataSource: IDataSource {
         var decodedAny = false
         for _ in 0..<count {
             guard offset + 4 <= bytes.count else { break }
-            // Timestamp is currently unused by the decoder; skip it.
+            let timestamp = UInt32(bytes[offset]) | (UInt32(bytes[offset + 1]) << 8)
+                | (UInt32(bytes[offset + 2]) << 16) | (UInt32(bytes[offset + 3]) << 24)
             offset += 4
             guard offset < bytes.count else { break }
             let bus = Int(bytes[offset])
@@ -106,10 +126,16 @@ final class DashKitDataSource: IDataSource {
             let len = Int(bytes[offset])
             offset += 1
             guard offset + len <= bytes.count else { break }
-            bytes[offset..<(offset + len)].withUnsafeBufferPointer { buf in
-                bridge_decode_can_frame(decoder, Int32(bus), addr, buf.baseAddress, Int32(len), &state)
+            if manager.canBusLog.recording {
+                manager.canBusLog.append(timestampMicros: timestamp, bus: bus, address: addr,
+                                         data: Array(bytes[offset..<(offset + len)]))
             }
-            decodedAny = true
+            if let decoder {
+                bytes[offset..<(offset + len)].withUnsafeBufferPointer { buf in
+                    bridge_decode_can_frame(decoder, Int32(bus), addr, buf.baseAddress, Int32(len), &state)
+                }
+                decodedAny = true
+            }
             offset += len
         }
         guard decodedAny else { return }
@@ -150,29 +176,9 @@ extension DashKitDataSource: DashKitGattListener {
     // hardware filters accept, as before. The DashKit clears the list when the
     // last phone disconnects.
     func onNotificationStateUpdated(_ characteristic: CBCharacteristic, error: Error?) {
-        // Looked up through the characteristic itself: this runs on the manager's
-        // BLE queue, where the manager's own synchronous accessors would deadlock.
         guard characteristic.uuid == DashKitGatt.canCharacteristic, error == nil,
-              characteristic.isNotifying,
-              let service = characteristic.service,
-              let peripheral = service.peripheral,
-              let filter = service.characteristics?
-                  .first(where: { $0.uuid == DashKitGatt.filterCharacteristic }) else { return }
-        var buffer = [UInt8](repeating: 0, count: 512)
-        let capacity = Int32(buffer.count)
-        var length = 0
-        decoderLock.lock()
-        if let decoder {
-            length = Int(bridge_can_filter_payload(decoder, &buffer, capacity))
-        }
-        decoderLock.unlock()
-        guard length > 0 else {
-            // No mapper for this vehicle, or more ids than one write carries.
-            print("[DashKitDataSource] no CAN filter for this vehicle; the DashKit sends its default set")
-            return
-        }
-        print("[DashKitDataSource] writing the CAN filter (\(length) bytes)")
-        peripheral.writeValue(Data(buffer[0..<length]), for: filter, type: .withResponse)
+              characteristic.isNotifying else { return }
+        manager.canBusLog.refreshSubscriptions()
     }
 }
 

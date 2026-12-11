@@ -82,6 +82,7 @@ class DashKitBleManager(internal val context: Context) {
 
     private val _connectionState = MutableStateFlow<ConnectionStatus>(ConnectionStatus.Disconnected)
     val connectionState: StateFlow<ConnectionStatus> = _connectionState
+    val canBusLog = CanBusLog()
 
     var gatt: BluetoothGatt? = null
         private set
@@ -685,6 +686,18 @@ class DashKitBleManager(internal val context: Context) {
         writeCccd()
     }
 
+    private var canFilterRevision = 0
+
+    fun writeCanFilter(payload: ByteArray) {
+        handler.post {
+            val revision = ++canFilterRevision
+            writeCommandWithRetry(
+                UUID.fromString("CADA0000-CA00-B1E0-B0D6-C000AA0100A1"),
+                UUID.fromString("CADA0002-CA00-B1E0-B0D6-C000AA0100A1"), payload, "CanBus", "CAN filter"
+            ) { canFilterRevision == revision }
+        }
+    }
+
     /** [writeCommand], retried while another GATT operation is in flight (the
      * stack runs one at a time and refuses the rest). For writes issued right
      * after connecting, when subscriptions and reads are still queued up. */
@@ -693,11 +706,12 @@ class DashKitBleManager(internal val context: Context) {
         charUuid: UUID,
         payload: ByteArray,
         logTag: String,
-        label: String
+        label: String,
+        isCurrent: () -> Boolean = { true }
     ) {
         var attempt = 0
         fun write() {
-            if (gatt == null) return
+            if (gatt == null || !isCurrent()) return
             if (!writeCommand(serviceUuid, charUuid, payload, logTag) && attempt < MAX_WRITE_ATTEMPTS) {
                 attempt++
                 Log.d(logTag, "$label write not queued (attempt=$attempt); retrying")

@@ -23,8 +23,6 @@ class DashKitDataSource(
         private const val TAG = "DashKitDataSource"
         private val SERVICE_UUID = UUID.fromString("CADA0000-CA00-B1E0-B0D6-C000AA0100A1")
         private val CHAR_UUID = UUID.fromString("CADA0001-CA00-B1E0-B0D6-C000AA0100A1")
-        // CAN filter (write): the (bus, id) list the DashKit forwards.
-        private val FILTER_UUID = UUID.fromString("CADA0002-CA00-B1E0-B0D6-C000AA0100A1")
     }
 
     private val _incoming = MutableSharedFlow<CarState>(replay = 1)
@@ -33,6 +31,16 @@ class DashKitDataSource(
 
     private var currentState = CarState()
 
+    init {
+        manager.canBusLog.catalogProvider = decoder::messageCatalog
+        manager.canBusLog.subscriptionWriter = { extra ->
+            val pairs = extra.flatMap { listOf(it.bus, it.address) }.toIntArray()
+            val payload = decoder.inspectorFilter(pairs)
+            if (payload.isNotEmpty()) manager.writeCanFilter(payload)
+            payload.isNotEmpty()
+        }
+    }
+
     override fun connect(address: String) {
         manager.addGattListener(this)
         manager.connect()
@@ -40,6 +48,7 @@ class DashKitDataSource(
 
     override fun disconnect() {
         manager.removeGattListener(this)
+        manager.canBusLog.stop()
         decoder.destroy()
     }
 
@@ -65,14 +74,7 @@ class DashKitDataSource(
     // last phone disconnects.
     override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
         if (descriptor.characteristic?.uuid != CHAR_UUID || status != BluetoothGatt.GATT_SUCCESS) return
-        val payload = decoder.canFilterPayload()
-        if (payload.isEmpty()) {
-            // No mapper for this vehicle, or more ids than one write carries.
-            Log.w(TAG, "No CAN filter for this vehicle; the DashKit sends its default set")
-            return
-        }
-        Log.d(TAG, "Writing the CAN filter (${payload.size} bytes)")
-        manager.writeCommandWithRetry(SERVICE_UUID, FILTER_UUID, payload, TAG, "CAN filter")
+        manager.canBusLog.refreshSubscriptions()
     }
 
     override fun onCharacteristicChanged(
@@ -87,6 +89,7 @@ class DashKitDataSource(
     private fun parseAndEmit(payload: ByteArray) {
         if (payload.isEmpty()) return
         val frames = parseCanPacket(payload)
+        if (manager.canBusLog.recording) frames.forEach(manager.canBusLog::append)
         if (frames.isNotEmpty()) {
             currentState = decoder.decodeFrames(frames) ?: return
         }

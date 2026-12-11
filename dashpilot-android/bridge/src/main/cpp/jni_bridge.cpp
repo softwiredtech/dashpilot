@@ -105,4 +105,27 @@ Java_com_softwiredtech_dashpilot_jni_VehicleBridge_nativeDestroyVehicleDecoder(
     delete reinterpret_cast<VehicleDecoder*>(decoderHandle);
 }
 
+JNIEXPORT jstring JNICALL
+Java_com_softwiredtech_dashpilot_jni_VehicleBridge_nativeCanMessageCatalog(
+        JNIEnv* env, jobject, jlong handle) {
+    auto* decoder = reinterpret_cast<VehicleDecoder*>(handle);
+    return env->NewStringUTF(decoder ? decoder->messageCatalog().c_str() : "");
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_com_softwiredtech_dashpilot_jni_VehicleBridge_nativeCanInspectorFilter(
+        JNIEnv* env, jobject, jlong handle, jintArray pairs) {
+    const auto count = env->GetArrayLength(pairs);
+    if (!handle || count % 2 || count > 256) return env->NewByteArray(0);
+    std::vector<jint> values(count);
+    env->GetIntArrayRegion(pairs, 0, count, values.data());
+    std::vector<std::pair<int, uint32_t>> extra;
+    for (jsize i = 0; i < count; i += 2) extra.emplace_back(values[i], values[i + 1]);
+    const auto payload = reinterpret_cast<VehicleDecoder*>(handle)->canFilterPayload(extra);
+    auto result = env->NewByteArray(static_cast<jsize>(payload.size()));
+    if (!payload.empty()) env->SetByteArrayRegion(result, 0, static_cast<jsize>(payload.size()),
+                                                reinterpret_cast<const jbyte*>(payload.data()));
+    return result;
+}
+
 }

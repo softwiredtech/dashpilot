@@ -89,4 +89,9 @@ target_compile_options(tesla_accel_pedal_test PRIVATE -Wall -Wextra)
 add_test(NAME tesla_accel_pedal COMMAND tesla_accel_pedal_test
         "${TESLA_DBC_DIR}/bus_1_tesla_vehicle.dbc"
         "${TESLA_DBC_DIR}/new_gen_juniper.dbc")
+add_executable(can_inspector_test tests/can_inspector_test.cpp
+        ${BRIDGE_ROOT}/bridge_ios.cpp ${BRIDGE_ROOT}/dbc/dbc.cc ${BRIDGE_ROOT}/dbc/dbcfile.cc)
+target_include_directories(can_inspector_test PRIVATE ${BRIDGE_ROOT})
+target_compile_definitions(can_inspector_test PRIVATE DBC_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../app/src/main/assets/vehicles/tesla")
+add_test(NAME can_inspector COMMAND can_inspector_test)
 endif()

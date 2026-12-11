@@ -3802,7 +3802,21 @@
           }
         }
       }
-    }
+    },
+    "CAN inspector" : {"extractionState": "manual", "localizations": {"de": {"stringUnit": {"state": "translated", "value": "CAN-Inspektor"}}, "hu": {"stringUnit": {"state": "translated", "value": "CAN-ellenőrző"}}}},
+    "Close" : {"extractionState": "manual", "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Schließen"}}, "hu": {"stringUnit": {"state": "translated", "value": "Bezárás"}}}},
+    "Received frames only · latest 500 · newest first" : {"extractionState": "manual", "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Nur empfangene Frames · letzte 500 · neueste zuerst"}}, "hu": {"stringUnit": {"state": "translated", "value": "Csak fogadott keretek · legutóbbi 500 · legújabb elöl"}}}},
+    "Extra IDs are temporary; mapper IDs stay active. Older firmware may forward only hardware-filtered IDs." : {"extractionState": "manual", "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Zusätzliche IDs gelten nur hier; Dashboard-IDs bleiben aktiv. Ältere Firmware leitet ggf. nur hardwaregefilterte IDs weiter."}}, "hu": {"stringUnit": {"state": "translated", "value": "Az extra azonosítók ideiglenesek; a műszerfal azonosítói aktívak maradnak. Régebbi firmware csak hardveresen szűrt azonosítókat továbbíthat."}}}},
+    "Message or signal name / CAN ID" : {"extractionState": "manual", "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Nachrichten- oder Signalname / CAN-ID"}}, "hu": {"stringUnit": {"state": "translated", "value": "Üzenet- vagy jelnév / CAN-azonosító"}}}},
+    "Choose DBC messages (search above)" : {"extractionState": "manual", "localizations": {"de": {"stringUnit": {"state": "translated", "value": "DBC-Nachrichten wählen (Suche oben)"}}, "hu": {"stringUnit": {"state": "translated", "value": "DBC-üzenetek kiválasztása (keresés fent)"}}}},
+    "Add ID" : {"extractionState": "manual", "localizations": {"de": {"stringUnit": {"state": "translated", "value": "ID hinzufügen"}}, "hu": {"stringUnit": {"state": "translated", "value": "Azonosító hozzáadása"}}}},
+    "Invalid ID or filter full. Subscription was not changed." : {"extractionState": "manual", "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Ungültige ID oder Filter voll. Auswahl wurde nicht geändert."}}, "hu": {"stringUnit": {"state": "translated", "value": "Érvénytelen azonosító vagy megtelt a szűrő. A kiválasztás nem változott."}}}},
+    "Only show changes" : {"extractionState": "manual", "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Nur Änderungen anzeigen"}}, "hu": {"stringUnit": {"state": "translated", "value": "Csak változások megjelenítése"}}}},
+    "Pause view" : {"extractionState": "manual", "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Ansicht pausieren"}}, "hu": {"stringUnit": {"state": "translated", "value": "Nézet szüneteltetése"}}}},
+    "Resume live view" : {"extractionState": "manual", "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Live-Ansicht fortsetzen"}}, "hu": {"stringUnit": {"state": "translated", "value": "Élő nézet folytatása"}}}},
+    "Clear log" : {"extractionState": "manual", "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Protokoll leeren"}}, "hu": {"stringUnit": {"state": "translated", "value": "Napló törlése"}}}},
+    "Time (µs)  Bus  ID  DLC  Data" : {"extractionState": "manual", "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Zeit (µs)  Bus  ID  DLC  Daten"}}, "hu": {"stringUnit": {"state": "translated", "value": "Idő (µs)  Busz  ID  DLC  Adatok"}}}},
+    "Waiting for matching CAN messages…" : {"extractionState": "manual", "localizations": {"de": {"stringUnit": {"state": "translated", "value": "Warte auf passende CAN-Nachrichten…"}}, "hu": {"stringUnit": {"state": "translated", "value": "Várakozás megfelelő CAN-üzenetekre…"}}}}
   },
   "version" : "1.1"
 }

@@ -54,6 +54,7 @@ enum DashKitGatt {
 /// access to a protected characteristic — there is no explicit bond step.
 @Observable
 final class DashKitBleManager: NSObject {
+    let canBusLog = CanBusLog()
 
     // A connection attempt is one scan + connect cycle. Retry a few times with
     // a pause in between (DashKit may be mid-reboot, or the previous link may
@@ -224,6 +225,15 @@ final class DashKitBleManager: NSObject {
     /// Returns the characteristic with the given UUID on a discovered service,
     /// or nil when the link is down or discovery hasn't finished. Callable
     /// from any thread except the manager's own BLE queue.
+    func writeCanFilter(_ payload: Data) {
+        queue.async { [weak self] in
+            guard let self, self.state == .connected, let peripheral = self.peripheral,
+                  let filter = peripheral.services?.first(where: { $0.uuid == DashKitGatt.canService })?
+                    .characteristics?.first(where: { $0.uuid == DashKitGatt.filterCharacteristic }) else { return }
+            peripheral.writeValue(payload, for: filter, type: .withResponse)
+        }
+    }
+
     func characteristic(service: CBUUID, characteristic: CBUUID) -> CBCharacteristic? {
         queue.sync {
             guard let p = peripheral, state == .connected else { return nil }

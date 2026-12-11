@@ -410,6 +410,7 @@ fun SettingsScreen(
                 selectedDashboardId = selectedDashboardId.value,
                 onDashboardSelected = { id -> selectedDashboardId.value = id }
             )
+            CanBusDeveloperEntry(bleManager)
 
             if (BuildConfig.DEBUG) {
                 Row(
