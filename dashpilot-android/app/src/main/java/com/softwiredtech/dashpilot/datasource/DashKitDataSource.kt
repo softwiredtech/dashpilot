@@ -86,9 +86,9 @@ class DashKitDataSource(
 
     private fun parseAndEmit(payload: ByteArray) {
         if (payload.isEmpty()) return
-        val frames = parseCanPacket(payload)
-        if (frames.isNotEmpty()) {
-            currentState = decoder.decodeFrames(frames) ?: return
+        val packet = parseCanPacket(payload)
+        if (packet.count > 0) {
+            currentState = decoder.decodePacket(packet) ?: return
         }
         _incoming.tryEmit(currentState)
     }

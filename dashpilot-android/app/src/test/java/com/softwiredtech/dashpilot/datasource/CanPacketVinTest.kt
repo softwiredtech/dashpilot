@@ -30,15 +30,16 @@ class CanPacketVinTest {
 
         val parsed = parseCanPacket(packet.array())
 
-        assertEquals(frames.size, parsed.size)
-        for ((i, frame) in parsed.withIndex()) {
+        assertEquals(frames.size, parsed.count)
+        for (i in 0 until parsed.count) {
             val (mux, text, offset) = frames[i]
-            assertEquals(1, frame.bus)
-            assertEquals(0x405, frame.address)
-            assertEquals(8, frame.data.size)
-            assertEquals(mux.toByte(), frame.data[0])
+            val start = i * 8
+            assertEquals(1, parsed.buses[i])
+            assertEquals(0x405, parsed.addresses[i])
+            assertEquals(8, parsed.lengths[i])
+            assertEquals(mux.toByte(), parsed.data[start])
             text.forEachIndexed { index, char ->
-                assertEquals(char.code.toByte(), frame.data[offset + index])
+                assertEquals(char.code.toByte(), parsed.data[start + offset + index])
             }
         }
     }

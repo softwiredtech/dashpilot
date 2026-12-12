@@ -1,7 +1,7 @@
 package com.softwiredtech.dashpilot.vehicle
 
 import com.softwiredtech.dashpilot.datamodel.dash.CarState
-import com.softwiredtech.dashpilot.datasource.RawCanFrame
+import com.softwiredtech.dashpilot.datasource.CanPacket
 import com.softwiredtech.dashpilot.jni.VehicleBridge
 
 // Wrapper for the C++ VehicleDecoder so Kotlin data sources can decode CAN frames.
@@ -15,21 +15,11 @@ class CanFrameDecoder(
 
     // Decodes one BLE packet's frames in a single JNI call: one result array and
     // one CarState per packet instead of per frame.
-    @Synchronized fun decodeFrames(frames: List<RawCanFrame>): CarState? {
+    @Synchronized fun decodePacket(packet: CanPacket): CarState? {
         if (decoderHandle == 0L) return null
-        val buses = IntArray(frames.size)
-        val addresses = IntArray(frames.size)
-        val lengths = IntArray(frames.size)
-        val data = ByteArray(frames.sumOf { it.data.size })
-        var offset = 0
-        frames.forEachIndexed { i, f ->
-            buses[i] = f.bus
-            addresses[i] = f.address
-            lengths[i] = f.data.size
-            f.data.copyInto(data, offset)
-            offset += f.data.size
-        }
-        val values = bridge.nativeDecodeCanFrames(decoderHandle, buses, addresses, lengths, data)
+        val values = bridge.nativeDecodeCanFrames(
+            decoderHandle, packet.buses, packet.addresses, packet.lengths, packet.data
+        )
         return arrayToCarState(values)
     }
 
