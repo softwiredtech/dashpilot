@@ -374,6 +374,7 @@ class ConnectionViewModel : ViewModel() {
             return
         }
 
+        val context = context.applicationContext
         viewModelScope.launch {
             val route = withTimeoutOrNull(STARTUP_SCAN_TIMEOUT_MS) {
                 scanForDashKit(context)
@@ -481,6 +482,9 @@ class ConnectionViewModel : ViewModel() {
         lastServerAddress = manualServerAddress
 
         _connectionStatus.value = ConnectionStatus.Connecting
+        // The session outlives the Activity (rebuilt on a dark-mode, language or font change). Convert before the
+        // launch: the coroutine keeps every variable its block mentions, so converting inside it would pin the Activity.
+        val context = context.applicationContext
         connectionJob = viewModelScope.launch(Dispatchers.IO) {
             val vehicleName = "tesla" // TODO: make configurable via UI
             val prefs = context.getSharedPreferences(DASH_PREFS_NAME, Context.MODE_PRIVATE)
