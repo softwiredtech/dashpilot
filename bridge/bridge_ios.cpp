@@ -85,10 +85,13 @@ void bridge_destroy_vehicle_decoder(void* decoder) {
     delete static_cast<VehicleDecoder*>(decoder);
 }
 
-void bridge_decode_can_frame(void* decoderPtr, int bus, uint32_t address, const uint8_t* data, int len, BridgeCarState* out) {
+void bridge_add_can_frame(void* decoderPtr, int bus, uint32_t address, const uint8_t* data, int len) {
+    static_cast<VehicleDecoder*>(decoderPtr)->addPacketFrame(bus, address, data, static_cast<size_t>(len));
+}
+
+void bridge_finish_can_packet(void* decoderPtr, BridgeCarState* out) {
     auto* decoder = static_cast<VehicleDecoder*>(decoderPtr);
-    decoder->updateFrame(bus, address, data, static_cast<size_t>(len));
-    decoder->updateMapper();
+    decoder->finishPacket();
     carStateToBridge(decoder->state(), out);
 }
 

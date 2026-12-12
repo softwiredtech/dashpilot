@@ -5,6 +5,7 @@
 #include "car/car_state.h"
 #include "car/car_state_mapper.h"
 #include "car/cars/tesla.h"
+#include <algorithm>
 #include <vector>
 #include <memory>
 #include <string>
@@ -45,6 +46,23 @@ public:
         if (mapper_) mapper_->update(parsers_, state_);
     }
 
+    // One BLE packet's frames: the mapper runs once, in finishPacket(), and
+    // before a frame that would overwrite one of the same message it hasn't
+    // seen yet, so multiplexed messages (TPMS, VIN, liftgate) still reach it
+    // page by page.
+    void addPacketFrame(int bus, uint32_t address, const uint8_t* data, size_t len) {
+        uint64_t key = (static_cast<uint64_t>(bus & 3) << 32) | address;
+        if (std::find(pending_.begin(), pending_.end(), key) != pending_.end()) finishPacket();
+        pending_.push_back(key);
+        parsers_.updateFrame(bus, address, data, len);
+    }
+
+    void finishPacket() {
+        if (pending_.empty()) return;
+        updateMapper();
+        pending_.clear();
+    }
+
     CarState& state() { return state_; }
 
 private:
@@ -52,4 +70,5 @@ private:
     std::unique_ptr<CarStateMapper> mapper_;
     std::string vehicleType_;
     CarState state_;
+    std::vector<uint64_t> pending_;  // messages of the current packet not mapped yet
 };

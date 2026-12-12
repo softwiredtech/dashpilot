@@ -4,6 +4,7 @@
 //   cmake -B build-host -S . && cmake --build build-host && ctest --test-dir build-host
 
 #include "car/cars/tesla.h"
+#include "common/vehicle_decoder.h"
 
 #include <cstdio>
 #include <cstring>
@@ -71,6 +72,17 @@ void assembles_out_of_order_frames_with_duplicates() {
     CHECK(h.vin().empty());
     h.feed(frameB());
     CHECK(h.vin() == kVin);
+}
+
+// All three pages in one BLE packet: the decoder maps between them, so the
+// mapper still sees each page.
+void assembles_three_pages_in_one_packet() {
+    VehicleDecoder dec({kVehicleDbc}, {1}, "dashkit");
+    for (const std::string& f : {frameA(), frameB(), frameC()}) {
+        dec.addPacketFrame(1, 0x405, reinterpret_cast<const uint8_t*>(f.data()), f.size());
+    }
+    dec.finishPacket();
+    CHECK(std::string(dec.state().vin) == kVin);
 }
 
 void completion_persists_across_further_frames() {
@@ -149,6 +161,7 @@ void empty_vin_encodes_as_zero_doubles() {
 
 int main() {
     assembles_out_of_order_frames_with_duplicates();
+    assembles_three_pages_in_one_packet();
     completion_persists_across_further_frames();
     rejects_illegal_vin_characters_until_retransmission();
     rejects_zero_padding_violation_on_mux_a();
