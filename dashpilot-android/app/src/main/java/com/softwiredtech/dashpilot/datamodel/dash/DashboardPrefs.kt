@@ -36,6 +36,7 @@ const val PREF_CLIMATE_KEEP_AUTOMATION = "climate_keep_automation"
 const val PREF_CLIMATE_KEEP_MINUTES = "climate_keep_minutes"
 const val PREF_SPORT_KICKDOWN_AUTOMATION = "sport_kickdown_automation"
 const val PREF_SPORT_KICKDOWN_PERCENT = "sport_kickdown_percent"
+const val PREF_AP_REENGAGE_MODE = "ap_reengage_mode"
 const val PREF_AC_SWING_SIDE = "ac_swing_side"
 const val PREF_AC_SWING_INTENSITY = "ac_swing_intensity"
 // Map of finger count (3..5) -> control id, serialized as "3=glovebox;4=frunk".
@@ -250,6 +251,14 @@ fun getSportKickdownPercent(context: Context): Int =
 fun setSportKickdownPercent(context: Context, value: Int) {
     context.getSharedPreferences(DASH_PREFS_NAME, Context.MODE_PRIVATE)
         .edit { putInt(PREF_SPORT_KICKDOWN_PERCENT, value) }
+}
+
+fun getApReengageMode(context: Context): Int =
+    context.getSharedPreferences(DASH_PREFS_NAME, Context.MODE_PRIVATE).getInt(PREF_AP_REENGAGE_MODE, 0)
+
+fun setApReengageMode(context: Context, value: Int) {
+    context.getSharedPreferences(DASH_PREFS_NAME, Context.MODE_PRIVATE)
+        .edit { putInt(PREF_AP_REENGAGE_MODE, value) }
 }
 
 fun getAcSwing(context: Context): AcSwingSettings {

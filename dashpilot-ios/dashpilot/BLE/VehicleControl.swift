@@ -43,6 +43,8 @@ enum VehicleControl {
     static let cmdWiperOffEnable = 0x41
     // Turn signal off when shifting into Park (firmware signal_off module, persisted in NVS).
     static let cmdSignalOffEnable = 0x53
+    // 0 off, 1 single pull, 2 double pull.
+    static let cmdApReengage = 0x54
 
     // --- Enter BLE pairing mode ---
     // Opens a window on the firmware during which one new (not-yet-paired)
@@ -126,6 +128,11 @@ enum VehicleControl {
     @discardableResult
     static func sendSignalOff(_ manager: DashKitBleManager, enabled: Bool) -> Bool {
         send(manager, opcode: cmdSignalOffEnable, value: enabled ? 1 : 0)
+    }
+
+    @discardableResult
+    static func sendApReengage(_ manager: DashKitBleManager, mode: Int) -> Bool {
+        send(manager, opcode: cmdApReengage, value: mode)
     }
 
     /// Ask the DashKit to open a pairing window for one new device.

@@ -281,6 +281,11 @@
     <string name="automations_kickdown_title">Kick-down</string>
     <string name="automations_kickdown_subtitle">Switch from Chill to Standard while the accelerator is pressed past the threshold. Reverts when you ease off.</string>
     <string name="automations_pedal_threshold">Pedal threshold</string>
+    <string name="automations_ap_reengage_title">Autosteer re-engage</string>
+    <string name="automations_ap_reengage_subtitle">After a lane change drops stock Autosteer, send one or two down-pulls, matching Autosteer Activation.</string>
+    <string name="automations_ap_reengage_off">Off</string>
+    <string name="automations_ap_reengage_single">Single Pull</string>
+    <string name="automations_ap_reengage_double">Double Pull</string>
     <string name="automations_multitouch_title">Multi-touch infotainment trigger</string>
     <string name="automations_multitouch_subtitle">Bind 3-, 4-, or 5-finger infotainment taps to a control</string>
     <string name="automations_fingers">fingers</string>
