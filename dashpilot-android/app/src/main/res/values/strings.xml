@@ -404,4 +404,9 @@
 
     <!-- Navigation, dashboard gallery, and command categories -->
     <string name="dashboard_gallery_position">%1$d of %2$d</string>
+    <string name="link_service_channel">DashKit connection</string>
+    <string name="link_service_title" translatable="false">DashKit</string>
+    <string name="link_status_connected">Connected</string>
+    <string name="link_status_connecting">Connecting</string>
+    <string name="link_status_disconnected">Disconnected</string>
 </resources>

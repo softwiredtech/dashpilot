@@ -373,4 +373,8 @@
     <string name="dashboard_gallery_hint">Lapozáshoz húzd balra vagy jobbra. Az előnézet szimulált vezetési adatokat használ.</string>
     <string name="dashboard_preview_close">Előnézet bezárása</string>
     <string name="dashboard_gallery_position">%1$d / %2$d</string>
+    <string name="link_service_channel">DashKit-kapcsolat</string>
+    <string name="link_status_connected">Csatlakoztatva</string>
+    <string name="link_status_connecting">Csatlakozás</string>
+    <string name="link_status_disconnected">Nincs kapcsolat</string>
 </resources>
