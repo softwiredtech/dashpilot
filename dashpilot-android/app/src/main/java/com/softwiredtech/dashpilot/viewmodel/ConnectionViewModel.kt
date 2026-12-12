@@ -19,6 +19,7 @@ import com.softwiredtech.dashpilot.datamodel.dash.DASH_PREFS_NAME
 import com.softwiredtech.dashpilot.datamodel.dash.getAutoStartDrive
 import com.softwiredtech.dashpilot.datamodel.dash.setAutoStartDrive
 import com.softwiredtech.dashpilot.navigation.AutoStartDriveGate
+import com.softwiredtech.dashpilot.datamodel.dash.CarState
 import com.softwiredtech.dashpilot.datamodel.dash.DashState
 import com.softwiredtech.dashpilot.datamodel.dash.KickdownSettings
 import com.softwiredtech.dashpilot.datamodel.dash.DisplaySettings
@@ -86,8 +87,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flow
@@ -313,10 +317,10 @@ class ConnectionViewModel : ViewModel() {
         setFingerAction(context, fingers, null)
     }
 
-    private suspend fun watchHomeAssistantTaps(appContext: Context, ds: IDataSource) {
+    private suspend fun watchHomeAssistantTaps(appContext: Context, ds: IDataSource, messages: Flow<CarState>) {
         var lastSeq: Int? = null
         var lastFiredAt = 0L
-        ds.incomingMessages.collect { state ->
+        messages.collect { state ->
             if (_dataSource.value !== ds) return@collect
             val seq = state.gestureSeq
             val previous = lastSeq
@@ -522,9 +526,11 @@ class ConnectionViewModel : ViewModel() {
             }
 
             _dataSource.value = ds
+            // One upstream for every reader below: each collection of incomingMessages runs its own throttle.
+            val messages = ds.incomingMessages.conflate().shareIn(this, SharingStarted.WhileSubscribed(), replay = 1)
 
             launch {
-                ds.incomingMessages
+                messages
                     .map { it.vin }
                     .filter { it.isNotEmpty() }
                     .distinctUntilChanged()
@@ -533,7 +539,7 @@ class ConnectionViewModel : ViewModel() {
 
             // Taps are acted on only from a DashKit, as on iOS.
             if (dataSourceType == DataSourceType.DASHKIT) {
-                launch { watchHomeAssistantTaps(context.applicationContext, ds) }
+                launch { watchHomeAssistantTaps(context.applicationContext, ds, messages) }
             }
 
             _displaySettings.value = DisplaySettings(
@@ -551,7 +557,7 @@ class ConnectionViewModel : ViewModel() {
                 KickdownSettings(enabled, percent)
             }
             val combined = combine(
-                ds.incomingMessages,
+                messages,
                 phoneBatteryFlow(context),
                 _displaySettings,
                 _speedCameraDistance,
@@ -575,7 +581,7 @@ class ConnectionViewModel : ViewModel() {
             )
 
             launch(Dispatchers.IO) { ds.connect(manualServerAddress) }
-            ds.incomingMessages.collect {
+            messages.collect {
                 if (_dataSource.value !== ds ||
                     _connectionStatus.value == ConnectionStatus.Connected ||
                     (dataSourceType == DataSourceType.DASHKIT &&
