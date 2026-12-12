@@ -275,6 +275,11 @@
     <string name="automations_kickdown_title">Kick-down</string>
     <string name="automations_kickdown_subtitle">Chill módról Standardra vált, amíg a gázpedál a küszöbérték fölött van lenyomva. Visszaáll Chill-re, amikor felengeded a pedált.</string>
     <string name="automations_pedal_threshold">Pedálküszöb</string>
+    <string name="automations_ap_reengage_title">Autosteer újraaktiválás</string>
+    <string name="automations_ap_reengage_subtitle">Ha egy sávváltás kikapcsolja a gyári Autosteert, a kart egyszer vagy kétszer lehúzza, az Autosteer aktiválás szerint.</string>
+    <string name="automations_ap_reengage_off">Ki</string>
+    <string name="automations_ap_reengage_single">Egyszeri húzás</string>
+    <string name="automations_ap_reengage_double">Dupla húzás</string>
     <string name="automations_multitouch_title">Többujjas infotainment parancs</string>
     <string name="automations_multitouch_subtitle">Rendelj parancsokat az infotainment képernyő 3, 4, vagy 5 ujjal történő megérintéséhez (Pl.: kesztyűtartó nyitás 3 ujjas érintésre).</string>
     <string name="automations_fingers">ujjas</string>

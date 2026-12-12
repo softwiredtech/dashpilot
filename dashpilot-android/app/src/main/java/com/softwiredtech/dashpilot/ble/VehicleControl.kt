@@ -52,6 +52,8 @@ object VehicleControl {
     const val CMD_WIPER_OFF_ENABLE: Int = 0x41
     // Turn signal off when shifting into Park (firmware signal_off module, persisted in NVS).
     const val CMD_SIGNAL_OFF_ENABLE: Int = 0x53
+    // 0 off, 1 single pull, 2 double pull.
+    const val CMD_AP_REENGAGE: Int = 0x54
     // 1=enable, 0=disable. Persisted in NVS by the firmware.
     const val CMD_TOUCH_AUTO_HIGH_BEAM_ENABLE: Int = 0x51
 
@@ -119,6 +121,9 @@ object VehicleControl {
     /** Enable or disable the firmware's turn-signal-off-in-Park automation. */
     fun sendSignalOff(manager: DashKitBleManager, enabled: Boolean): Boolean =
         send(manager, CMD_SIGNAL_OFF_ENABLE, if (enabled) 1 else 0)
+
+    fun sendApReengage(manager: DashKitBleManager, mode: Int): Boolean =
+        send(manager, CMD_AP_REENGAGE, mode)
 
     fun sendTouchAutoHighBeamEnable(manager: DashKitBleManager, enabled: Boolean): Boolean =
         send(manager, CMD_TOUCH_AUTO_HIGH_BEAM_ENABLE, if (enabled) 1 else 0)

@@ -21,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Air
+import androidx.compose.material.icons.rounded.AltRoute
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Highlight
 import androidx.compose.material.icons.rounded.Speed
@@ -44,6 +45,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -77,6 +80,8 @@ fun AutomationsScreen(
     onSportKickdownChange: (Boolean) -> Unit,
     sportKickdownPercent: Int,
     onSportKickdownPercentChange: (Int) -> Unit,
+    apReengageMode: Int,
+    onApReengageModeChange: (Int) -> Unit,
     onBack: () -> Unit,
     isRoot: Boolean = false
 ) {
@@ -155,6 +160,27 @@ fun AutomationsScreen(
             Spacer(modifier = Modifier.height(28.dp))
 
             SectionLabel(stringResource(R.string.automations_section_driving))
+            Spacer(modifier = Modifier.height(8.dp))
+            AutomationRow(
+                icon = Icons.Rounded.AltRoute,
+                title = stringResource(R.string.automations_ap_reengage_title),
+                subtitle = stringResource(R.string.automations_ap_reengage_subtitle),
+                checked = apReengageMode != 0,
+                onToggle = null,
+                extraContent = {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    SegmentedSelector(
+                        options = listOf(
+                            stringResource(R.string.automations_ap_reengage_off),
+                            stringResource(R.string.automations_ap_reengage_single),
+                            stringResource(R.string.automations_ap_reengage_double),
+                        ),
+                        selected = apReengageMode,
+                        onSelect = onApReengageModeChange,
+                        maxLines = 2,
+                    )
+                }
+            )
             Spacer(modifier = Modifier.height(8.dp))
             AutomationRow(
                 icon = Icons.Rounded.Speed,
@@ -311,7 +337,8 @@ internal fun SegmentedSelector(
     selected: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    containerColor: Color = DarkColors.Background
+    containerColor: Color = DarkColors.Background,
+    maxLines: Int = 1,
 ) {
     Row(
         modifier = modifier
@@ -337,7 +364,10 @@ internal fun SegmentedSelector(
                     color = if (isSelected) Color.White else DarkColors.TextMuted,
                     fontSize = 14.sp,
                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                    maxLines = 1
+                    textAlign = TextAlign.Center,
+                    maxLines = maxLines,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
         }

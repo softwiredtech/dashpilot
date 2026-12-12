@@ -276,6 +276,11 @@
     <string name="automations_kickdown_title">Kick-down</string>
     <string name="automations_kickdown_subtitle">Wechselt von Chill zu Standard, solange das Gaspedal über die Schwelle hinaus gedrückt wird. Wechselt zurück zu Chill, wenn du das Pedal loslässt.</string>
     <string name="automations_pedal_threshold">Pedalschwelle</string>
+    <string name="automations_ap_reengage_title">Autosteer wieder einschalten</string>
+    <string name="automations_ap_reengage_subtitle">Nach einem Spurwechsel, der das serienmäßige Autosteer beendet, den Hebel einmal oder zweimal nach unten ziehen, passend zur Autosteer-Aktivierung.</string>
+    <string name="automations_ap_reengage_off">Aus</string>
+    <string name="automations_ap_reengage_single">Einmal ziehen</string>
+    <string name="automations_ap_reengage_double">Zweimal ziehen</string>
     <string name="automations_multitouch_title">Multi-Touch-Infotainment-Befehl</string>
     <string name="automations_multitouch_subtitle">Weise Befehle dem Tippen mit 3, 4 oder 5 Fingern auf dem Infotainment-Bildschirm zu (z. B. Handschuhfach öffnen bei 3 Fingern).</string>
     <string name="automations_fingers">Finger</string>
