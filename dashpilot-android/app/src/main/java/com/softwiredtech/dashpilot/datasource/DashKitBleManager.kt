@@ -70,12 +70,12 @@ class DashKitBleManager(internal val context: Context) {
         // ping (KEEPALIVE_TIMEOUT_S), so this allows a few missed writes.
         private const val PING_INTERVAL_MS = 15_000L
 
-        // Android's GATT client allows only one operation in flight, so a CCCD
-        // write racing another subscribe can be refused; retry a few times.
         private val CCCD_UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
-        private const val MAX_SUBSCRIBE_ATTEMPTS = 3
-        private const val MAX_WRITE_ATTEMPTS = 8
-        private const val SUBSCRIBE_RETRY_DELAY_MS = 250L
+
+        // GATT queue: retry interval and window for a refused op; lost-completion timeout.
+        private const val OP_RETRY_DELAY_MS = 50L
+        private const val OP_BUSY_WINDOW_MS = 2_000L
+        private const val OP_TIMEOUT_MS = 8_000L
     }
 
     private val crashlytics = FirebaseCrashlytics.getInstance()
@@ -143,12 +143,22 @@ class DashKitBleManager(internal val context: Context) {
         pairingWindowUntilMs = android.os.SystemClock.elapsedRealtime() + PAIRING_WINDOW_MS
     }
 
+    /** The enter-pairing command did not reach the DashKit: no drop is coming. */
+    fun cancelPairingWindowDrop() {
+        pairingWindowUntilMs = 0L
+    }
+
     // All timeout/retry scheduling (plus the post-bond discovery delay) runs on
     // this handler; disconnect() clears it wholesale.
     private val handler = Handler(Looper.getMainLooper())
 
+    // During a firmware update: no pings or commands; subscriptions and reads wait.
     @Volatile
     var suppressPings = false
+        set(value) {
+            field = value
+            drainOps()
+        }
 
     // Keepalive: reschedules itself while Connected and in the foreground.
     private val pingRunnable = object : Runnable {
@@ -212,7 +222,7 @@ class DashKitBleManager(internal val context: Context) {
             BleConnectionException("$errorMessage (after $attemptCount attempts)")
         )
         _connectionState.value = ConnectionStatus.Error(errorMessage)
-        forEachListener { it.onDisconnected() }
+        linkLost()
     }
 
     // DashKit uses "Just Works" pairing. Android must bond before it can touch
@@ -379,7 +389,7 @@ class DashKitBleManager(internal val context: Context) {
                         Log.d(TAG, "Dropped for pairing window; auto-reconnect paused")
                         crashlytics.log("BLE: dropped for pairing window; auto-reconnect paused")
                         _connectionState.value = ConnectionStatus.Disconnected
-                        forEachListener { it.onDisconnected() }
+                        linkLost()
                         return
                     }
                     if (!appInForeground) {
@@ -389,7 +399,7 @@ class DashKitBleManager(internal val context: Context) {
                         Log.d(TAG, "Dropped while backgrounded; reconnect deferred to foreground")
                         crashlytics.log("BLE: dropped while backgrounded; reconnect deferred to foreground")
                         _connectionState.value = ConnectionStatus.Disconnected
-                        forEachListener { it.onDisconnected() }
+                        linkLost()
                         return
                     }
                     val quickDrop =
@@ -411,7 +421,7 @@ class DashKitBleManager(internal val context: Context) {
                         // so the next attempt starts from a clean, unbonded
                         // state and pairs freshly.
                         _connectionState.value = ConnectionStatus.Connecting
-                        forEachListener { it.onDisconnected() }
+                        linkLost()
                         attemptCount = 0
                         handler.postDelayed(retryRunnable, RETRY_DELAY_MS)
                         return
@@ -423,13 +433,13 @@ class DashKitBleManager(internal val context: Context) {
                     Log.d(TAG, "Link dropped after connect; auto-reconnecting")
                     crashlytics.recordException(BleConnectionException("Link dropped unexpectedly after connect (status=$status); auto-reconnecting"))
                     _connectionState.value = ConnectionStatus.Connecting
-                    forEachListener { it.onDisconnected() }
+                    linkLost()
                     attemptCount = 0  // fresh retry budget for the reconnect
                     startScan()
                     return
                 }
                 _connectionState.value = ConnectionStatus.Disconnected
-                forEachListener { it.onDisconnected() }
+                linkLost()
             }
         }
 
@@ -473,7 +483,9 @@ class DashKitBleManager(internal val context: Context) {
 
         override fun onDescriptorWrite(g: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
             Log.d(TAG, "onDescriptorWrite status=${if (status == BluetoothGatt.GATT_SUCCESS) "SUCCESS" else status.toString()}")
+            completeOp(OpKind.SUBSCRIBE, descriptor.characteristic?.uuid, status)
             forEachListener { it.onDescriptorWrite(g, descriptor, status) }
+            drainOps()
         }
 
         // API 33+
@@ -501,7 +513,10 @@ class DashKitBleManager(internal val context: Context) {
             characteristic: BluetoothGattCharacteristic,
             status: Int
         ) {
+            completeOp(OpKind.WRITE, characteristic.uuid, status)
+            // Listeners first, so a firmware update's next chunk gets the slot.
             forEachListener { it.onCharacteristicWrite(g, characteristic, status) }
+            drainOps()
         }
 
         // API 33+
@@ -511,7 +526,9 @@ class DashKitBleManager(internal val context: Context) {
             value: ByteArray,
             status: Int
         ) {
+            completeOp(OpKind.READ, characteristic.uuid, status)
             forEachListener { it.onCharacteristicRead(g, characteristic, value, status) }
+            drainOps()
         }
 
         // API < 33
@@ -523,7 +540,9 @@ class DashKitBleManager(internal val context: Context) {
         ) {
             @Suppress("DEPRECATION")
             val value = characteristic.value ?: ByteArray(0)
+            completeOp(OpKind.READ, characteristic.uuid, status)
             forEachListener { it.onCharacteristicRead(g, characteristic, value, status) }
+            drainOps()
         }
     }
 
@@ -581,7 +600,7 @@ class DashKitBleManager(internal val context: Context) {
         gatt = null
         discoveryStarted = false
         _connectionState.value = ConnectionStatus.Disconnected
-        forEachListener { it.onDisconnected() }
+        linkLost()
     }
 
     private fun registerBondReceiver() {
@@ -651,10 +670,8 @@ class DashKitBleManager(internal val context: Context) {
         scanning = false
     }
 
-    /** Subscribes to a characteristic's notifications, retrying if the CCCD
-     * write races another GATT operation. Shared by the CAN and Tesla status
-     * sources. */
-    fun subscribeWithRetry(
+    /** Subscribes to notifications through the operation queue. */
+    fun subscribe(
         gatt: BluetoothGatt,
         characteristic: BluetoothGattCharacteristic,
         logTag: String,
@@ -665,56 +682,28 @@ class DashKitBleManager(internal val context: Context) {
             Log.e(logTag, "$label CCCD (0x2902) not discovered")
             return
         }
-        var attempt = 0
-        fun writeCccd() {
-            val queued = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                gatt.writeDescriptor(descriptor, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) ==
-                    BluetoothGatt.GATT_SUCCESS
-            } else {
-                @Suppress("DEPRECATION")
-                descriptor.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
-                @Suppress("DEPRECATION")
-                gatt.writeDescriptor(descriptor)
-            }
-            if (!queued && attempt < MAX_SUBSCRIBE_ATTEMPTS) {
-                attempt++
-                Log.d(logTag, "$label CCCD write not queued (attempt=$attempt); retrying")
-                handler.postDelayed({ writeCccd() }, SUBSCRIBE_RETRY_DELAY_MS)
-            }
-        }
-        writeCccd()
+        enqueue(PendingOp(OpKind.SUBSCRIBE, gatt, characteristic, descriptor, null, logTag, "$label CCCD write", null))
     }
 
-    /** [writeCommand], retried while another GATT operation is in flight (the
-     * stack runs one at a time and refuses the rest). For writes issued right
-     * after connecting, when subscriptions and reads are still queued up. */
-    fun writeCommandWithRetry(
-        serviceUuid: UUID,
-        charUuid: UUID,
-        payload: ByteArray,
-        logTag: String,
-        label: String
-    ) {
-        var attempt = 0
-        fun write() {
-            if (gatt == null) return
-            if (!writeCommand(serviceUuid, charUuid, payload, logTag) && attempt < MAX_WRITE_ATTEMPTS) {
-                attempt++
-                Log.d(logTag, "$label write not queued (attempt=$attempt); retrying")
-                handler.postDelayed({ write() }, SUBSCRIBE_RETRY_DELAY_MS)
-            }
-        }
-        write()
+    /** Queued read; the value arrives in [GattListener.onCharacteristicRead]. */
+    fun readCharacteristic(
+        gatt: BluetoothGatt,
+        characteristic: BluetoothGattCharacteristic,
+        logTag: String
+    ): Boolean {
+        if (gatt !== this.gatt) return false
+        enqueue(PendingOp(OpKind.READ, gatt, characteristic, null, null, logTag, "read", null))
+        return true
     }
 
-    /** Write-with-response to a characteristic on the current connection.
-     * Returns true if the write was dispatched (not acknowledged). Shared by
-     * the CAN control and Tesla app-channel commands. */
+    /** Queues a write-with-response; false if there is no link or an update is
+     * running. [onResult] runs once on the main thread: delivered or lost. */
     fun writeCommand(
         serviceUuid: UUID,
         charUuid: UUID,
         payload: ByteArray,
-        logTag: String
+        logTag: String,
+        onResult: ((delivered: Boolean) -> Unit)? = null
     ): Boolean {
         val gatt = gatt ?: run {
             Log.w(logTag, "No GATT connection; cannot write command")
@@ -724,19 +713,175 @@ class DashKitBleManager(internal val context: Context) {
             Log.w(logTag, "Characteristic $charUuid not found; firmware may be older")
             return false
         }
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            gatt.writeCharacteristic(
-                characteristic,
-                payload,
-                BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
-            ) == BluetoothGatt.GATT_SUCCESS
-        } else {
+        if (suppressPings) {
+            Log.w(logTag, "Firmware update in progress; command not sent")
+            return false
+        }
+        enqueue(PendingOp(OpKind.WRITE, gatt, characteristic, null, payload, logTag, "command write", onResult))
+        return true
+    }
+
+    // ---- GATT queue: Android runs one operation at a time ----
+
+    private enum class OpKind { WRITE, SUBSCRIBE, READ }
+
+    private class PendingOp(
+        val kind: OpKind,
+        val gatt: BluetoothGatt,
+        val characteristic: BluetoothGattCharacteristic,
+        val descriptor: BluetoothGattDescriptor?,   // SUBSCRIBE
+        val payload: ByteArray?,                    // WRITE
+        val logTag: String,
+        val label: String,
+        val onResult: ((Boolean) -> Unit)?
+    ) {
+        var firstRefusedAtMs = 0L
+        var sentAtMs = 0L
+    }
+
+    private val opQueue = ArrayDeque<PendingOp>()
+    private var opInFlight: PendingOp? = null  // guarded by opQueue
+    private val drainRunnable = Runnable { drainOps() }
+    private val lateCallbacks = LateGattCallbacks<Pair<OpKind, UUID?>>()  // guarded by opQueue
+
+    // Own handler: disconnect() clears the other one.
+    private val resultHandler = Handler(Looper.getMainLooper())
+
+    private fun finishOp(op: PendingOp, delivered: Boolean) {
+        op.onResult?.let { resultHandler.post { it(delivered) } }
+    }
+
+    private fun enqueue(op: PendingOp) {
+        synchronized(opQueue) { opQueue.addLast(op) }
+        drainOps()
+    }
+
+    // Completes the in-flight op if the callback is for it.
+    private fun completeOp(kind: OpKind, charUuid: UUID?, status: Int) {
+        synchronized(opQueue) {
+            val op = opInFlight
+            if (lateCallbacks.isLate(kind to charUuid, op?.let { it.kind to it.characteristic.uuid })) {
+                Log.w(TAG, "Late $kind callback for $charUuid after a timeout; ignored")
+                return
+            }
+            if (op == null) return
+            if (op.kind != kind || op.characteristic.uuid != charUuid) return
+            opInFlight = null
+            lateCallbacks.completed()
+            finishOp(op, status == BluetoothGatt.GATT_SUCCESS)
+        }
+    }
+
+    // The link is gone: fail every queued op, then tell the listeners.
+    private fun linkLost() {
+        synchronized(opQueue) {
+            handler.removeCallbacks(drainRunnable)
+            opInFlight?.let { finishOp(it, false) }
+            opInFlight = null
+            opQueue.forEach { finishOp(it, false) }
+            opQueue.clear()
+            lateCallbacks.clear()
+        }
+        forEachListener { it.onDisconnected() }
+    }
+
+    private fun drainOps() {
+        synchronized(opQueue) {
+            handler.removeCallbacks(drainRunnable)   // one pending wake-up at most
+            val now = android.os.SystemClock.elapsedRealtime()
+            opInFlight?.let {
+                val stale = it.gatt !== gatt
+                if (stale || now - it.sentAtMs > OP_TIMEOUT_MS) {
+                    if (!stale) {
+                        Log.w(it.logTag, "${it.label}: no completion after $OP_TIMEOUT_MS ms; giving up")
+                        lateCallbacks.gaveUp(it.kind to it.characteristic.uuid)
+                    }
+                    opInFlight = null
+                    finishOp(it, false)
+                }
+            }
+            fun dropNext(op: PendingOp) {
+                opQueue.removeFirst()
+                finishOp(op, false)
+            }
+            if (suppressPings) {
+                // Firmware update: drop commands; subscriptions and reads wait.
+                opQueue.removeAll { op ->
+                    (op.kind == OpKind.WRITE).also { if (it) finishOp(op, false) }
+                }
+                opQueue.forEach { it.firstRefusedAtMs = 0L }
+            } else while (opInFlight == null) {
+                val next = opQueue.firstOrNull() ?: return
+                if (next.gatt !== gatt) {
+                    dropNext(next)  // queued for a link that is gone
+                    continue
+                }
+                val accepted = try {
+                    dispatchOp(next)
+                } catch (e: Exception) {
+                    // E.g. permission revoked: drop it rather than retry.
+                    Log.w(next.logTag, "${next.label}: ${e.message}; dropping")
+                    dropNext(next)
+                    continue
+                }
+                if (accepted) {
+                    opQueue.removeFirst()
+                    next.sentAtMs = now
+                    opInFlight = next
+                    lateCallbacks.sent()
+                    break
+                }
+                if (next.firstRefusedAtMs == 0L) next.firstRefusedAtMs = now
+                if (now - next.firstRefusedAtMs >= OP_BUSY_WINDOW_MS) {
+                    Log.w(next.logTag, "${next.label}: not accepted for $OP_BUSY_WINDOW_MS ms; dropping")
+                    dropNext(next)
+                    continue
+                }
+                handler.postDelayed(drainRunnable, OP_RETRY_DELAY_MS)
+                return
+            }
+            // Catches a lost completion when nothing else is queued.
+            opInFlight?.let {
+                handler.postDelayed(drainRunnable, it.sentAtMs + OP_TIMEOUT_MS + 1 - now)
+            }
+        }
+    }
+
+    private fun dispatchOp(op: PendingOp): Boolean = when (op.kind) {
+        OpKind.WRITE -> {
+            val payload = op.payload ?: ByteArray(0)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                op.gatt.writeCharacteristic(
+                    op.characteristic,
+                    payload,
+                    BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+                ) == BluetoothGatt.GATT_SUCCESS
+            } else {
+                @Suppress("DEPRECATION")
+                op.characteristic.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+                @Suppress("DEPRECATION")
+                op.characteristic.value = payload
+                @Suppress("DEPRECATION")
+                op.gatt.writeCharacteristic(op.characteristic)
+            }
+        }
+        OpKind.SUBSCRIBE -> {
+            val descriptor = op.descriptor
+            if (descriptor == null) {
+                false
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                op.gatt.writeDescriptor(descriptor, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) ==
+                    BluetoothGatt.GATT_SUCCESS
+            } else {
+                @Suppress("DEPRECATION")
+                descriptor.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+                @Suppress("DEPRECATION")
+                op.gatt.writeDescriptor(descriptor)
+            }
+        }
+        OpKind.READ -> {
             @Suppress("DEPRECATION")
-            characteristic.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
-            @Suppress("DEPRECATION")
-            characteristic.value = payload
-            @Suppress("DEPRECATION")
-            gatt.writeCharacteristic(characteristic)
+            op.gatt.readCharacteristic(op.characteristic)
         }
     }
 }
