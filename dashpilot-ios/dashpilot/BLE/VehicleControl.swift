@@ -96,6 +96,10 @@ enum VehicleControl {
     // Momentary latch release like the Tesla app's "Unlatch Door". The
     // firmware refuses it while the car is in R/N/D.
     static let cmdDoorUnlatch = 0x50
+
+    // Two devices: 0 = this one sends the commands, 1 = dashboard only. Per connection.
+    static let cmdBleRole = 0x4F
+    static let keyDashKitControl = "dashkit_control"
     static let doorFrontLeft = 0
     static let doorFrontRight = 1
     static let doorRearLeft = 2
@@ -126,6 +130,12 @@ enum VehicleControl {
     @discardableResult
     static func sendSignalOff(_ manager: DashKitBleManager, enabled: Bool) -> Bool {
         send(manager, opcode: cmdSignalOffEnable, value: enabled ? 1 : 0)
+    }
+
+    /// This device sends the commands (true) or only shows the dashboard (false).
+    @discardableResult
+    static func sendBleRole(_ manager: DashKitBleManager, controls: Bool) -> Bool {
+        send(manager, opcode: cmdBleRole, value: controls ? 0 : 1)
     }
 
     /// Ask the DashKit to open a pairing window for one new device.

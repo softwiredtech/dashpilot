@@ -5,7 +5,9 @@ import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothGattDescriptor
 import android.util.Log
+import com.softwiredtech.dashpilot.ble.VehicleControl
 import com.softwiredtech.dashpilot.datamodel.dash.CarState
+import com.softwiredtech.dashpilot.datamodel.dash.getDashKitControl
 import com.softwiredtech.dashpilot.vehicle.CanFrameDecoder
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.Flow
@@ -65,6 +67,8 @@ class DashKitDataSource(
     // last phone disconnects.
     override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
         if (descriptor.characteristic?.uuid != CHAR_UUID || status != BluetoothGatt.GATT_SUCCESS) return
+        // Two devices: which one sends the commands. Older firmware rejects it.
+        VehicleControl.sendBleRole(manager, getDashKitControl(manager.context))
         val payload = decoder.canFilterPayload()
         if (payload.isEmpty()) {
             // No mapper for this vehicle, or more ids than one write carries.
