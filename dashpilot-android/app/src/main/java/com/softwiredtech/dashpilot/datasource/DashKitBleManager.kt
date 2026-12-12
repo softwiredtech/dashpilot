@@ -40,7 +40,10 @@ interface GattListener {
 class BleConnectionException(message: String) : Exception(message)
 
 @SuppressLint("MissingPermission")
-class DashKitBleManager(internal val context: Context) {
+class DashKitBleManager(context: Context) {
+    // The app context, whatever is passed: the manager lives as long as the connection, longer than any Activity,
+    // and registers its bond receiver on this context.
+    internal val context: Context = context.applicationContext
 
     companion object {
         private const val TAG = "DashKitBleManager"

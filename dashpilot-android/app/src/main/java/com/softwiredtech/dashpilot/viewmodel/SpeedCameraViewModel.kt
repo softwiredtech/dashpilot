@@ -30,6 +30,8 @@ class SpeedCameraViewModel : ViewModel() {
     fun startUpdating(context: Context) {
         if (locationJob?.isActive == true) return
         locationJob?.cancel()
+        // Not the Activity: the job (and the location client it creates) would keep it for as long as it runs.
+        val context = context.applicationContext
         locationJob = viewModelScope.launch {
             try {
                 LocationProvider.locationFlow(context, locationInterval).collect { location ->
