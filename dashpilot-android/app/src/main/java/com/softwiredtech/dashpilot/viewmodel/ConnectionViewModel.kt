@@ -61,6 +61,8 @@ import com.softwiredtech.dashpilot.datamodel.dash.DEFAULT_SPORT_KICKDOWN_PERCENT
 import com.softwiredtech.dashpilot.datamodel.dash.getSportKickdownAutomation
 import com.softwiredtech.dashpilot.datamodel.dash.setSportKickdownAutomation
 import com.softwiredtech.dashpilot.datamodel.dash.getSportKickdownPercent
+import com.softwiredtech.dashpilot.datamodel.dash.getApReengageMode
+import com.softwiredtech.dashpilot.datamodel.dash.setApReengageMode
 import com.softwiredtech.dashpilot.datamodel.dash.AcSwingSettings
 import com.softwiredtech.dashpilot.datamodel.dash.getAcSwing
 import com.softwiredtech.dashpilot.datamodel.dash.setAcSwing
@@ -166,6 +168,9 @@ class ConnectionViewModel : ViewModel() {
     private val _sportKickdownPercent = MutableStateFlow(DEFAULT_SPORT_KICKDOWN_PERCENT)
     val sportKickdownPercent = _sportKickdownPercent.asStateFlow()
 
+    private val _apReengageMode = MutableStateFlow(0)
+    val apReengageMode = _apReengageMode.asStateFlow()
+
     private val _acSwing = MutableStateFlow(AcSwingSettings())
     val acSwing = _acSwing.asStateFlow()
 
@@ -187,6 +192,7 @@ class ConnectionViewModel : ViewModel() {
         _climateKeepMinutes.value = getClimateKeepMinutes(context)
         _sportKickdownAutomation.value = getSportKickdownAutomation(context)
         _sportKickdownPercent.value = getSportKickdownPercent(context)
+        _apReengageMode.value = getApReengageMode(context)
         _acSwing.value = getAcSwing(context)
         _fingerActions.value = getFingerActions(context)
         _haWebhooks.value = HomeAssistantWebhooks.list(context)
@@ -266,6 +272,12 @@ class ConnectionViewModel : ViewModel() {
         setSportKickdownAutomation(context, value)
         _sportKickdownAutomation.value = value
         _bleManager.value?.let { VehicleControl.sendSportKickdown(it, value) }
+    }
+
+    fun updateApReengageMode(context: Context, value: Int) {
+        setApReengageMode(context, value)
+        _apReengageMode.value = value
+        _bleManager.value?.let { VehicleControl.sendApReengage(it, value) }
     }
 
     fun updateAcSwing(context: Context, value: AcSwingSettings) {
@@ -630,6 +642,10 @@ class ConnectionViewModel : ViewModel() {
                     val sportKickdownPct = getSportKickdownPercent(context)
                     _sportKickdownPercent.value = sportKickdownPct
                     VehicleControl.sendSportKickdownThreshold(mgr, sportKickdownPct)
+
+                    val apReengage = getApReengageMode(context)
+                    _apReengageMode.value = apReengage
+                    VehicleControl.sendApReengage(mgr, apReengage)
 
                     val acSwing = getAcSwing(context)
                     _acSwing.value = acSwing

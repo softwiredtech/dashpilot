@@ -201,6 +201,7 @@ class MainActivity : ComponentActivity() {
                 val climateKeepMinutes by connectionVM.climateKeepMinutes.collectAsState()
                 val sportKickdownAutomation by connectionVM.sportKickdownAutomation.collectAsState()
                 val sportKickdownPercent by connectionVM.sportKickdownPercent.collectAsState()
+                val apReengageMode by connectionVM.apReengageMode.collectAsState()
                 val acSwing by connectionVM.acSwing.collectAsState()
                 val fingerActions by connectionVM.fingerActions.collectAsState()
                 val haWebhooks by connectionVM.haWebhooks.collectAsState()
@@ -480,6 +481,10 @@ class MainActivity : ComponentActivity() {
                                     sportKickdownPercent = sportKickdownPercent,
                                     onSportKickdownPercentChange = {
                                         connectionVM.updateSportKickdownPercent(context, it)
+                                    },
+                                    apReengageMode = apReengageMode,
+                                    onApReengageModeChange = {
+                                        connectionVM.updateApReengageMode(context, it)
                                     },
                                     onBack = { navController.popBackStack() }
                                 )
