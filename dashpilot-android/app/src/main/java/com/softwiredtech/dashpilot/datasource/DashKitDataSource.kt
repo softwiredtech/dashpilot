@@ -63,7 +63,7 @@ class DashKitDataSource(
             return
         }
         gatt.setCharacteristicNotification(characteristic, true)
-        manager.subscribeWithRetry(gatt, characteristic, TAG, "CAN")
+        manager.subscribe(gatt, characteristic, TAG, "CAN")
     }
 
     // Once notifications are on, tell the DashKit which CAN ids this vehicle's
@@ -80,7 +80,7 @@ class DashKitDataSource(
             return
         }
         Log.d(TAG, "Writing the CAN filter (${payload.size} bytes)")
-        manager.writeCommandWithRetry(SERVICE_UUID, FILTER_UUID, payload, TAG, "CAN filter")
+        manager.writeCommand(SERVICE_UUID, FILTER_UUID, payload, TAG)
     }
 
     override fun onCharacteristicChanged(
