@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -14,7 +13,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -125,7 +124,6 @@ fun HomeScreen(
 
 private val ScreenPadding = 24.dp
 private val GridGap = 16.dp
-private val HeaderHeight = 48.dp
 
 @Composable
 private fun ConnectedHomeContent(
@@ -158,7 +156,8 @@ private fun ConnectedHomeContent(
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val landscape = maxWidth > maxHeight
-        val contentMinHeight = maxHeight - ScreenPadding * 2 - HeaderHeight - 8.dp
+        val contentMinHeight = maxHeight - ScreenPadding * 2
+        val onConnectDashKit = { onConnect("", DataSourceType.DASHKIT) }
 
         Column(
             modifier = Modifier
@@ -167,22 +166,11 @@ private fun ConnectedHomeContent(
                 .padding(ScreenPadding)
         ) {
             if (landscape) {
-                Header(
-                    showDataSource = landscape,
-                    connectionStatus = connectionStatus,
-                    activeSourceType = activeSourceType,
-                    onSelectDataSource = onSelectDataSource,
-                    onConnect = onConnect,
-                    onDisconnect = onDisconnect,
-                    onSettingsClick = onSettingsClick
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-            }
-
-            if (landscape) {
                 LandscapeContent(
                     minHeight = contentMinHeight,
+                    connectionStatus = connectionStatus,
+                    activeSourceType = activeSourceType,
+                    onConnectDashKit = onConnectDashKit,
                     car = car,
                     useImperial = useImperial,
                     bleManager = bleManager,
@@ -205,42 +193,13 @@ private fun ConnectedHomeContent(
                     resetPending = resetPending,
                     connectionStatus = connectionStatus,
                     activeSourceType = activeSourceType,
+                    onConnectDashKit = onConnectDashKit,
                     onEnrollTesla = onEnrollTesla,
-                    onConnect = onConnect,
-                    onDisconnect = onDisconnect,
-                    onSelectDataSource = onSelectDataSource,
                     onBattery = onBattery,
                     onClimate = onClimate,
                     onDrive = onDrive,
                     driveEnabled = driveEnabled
                 )
-            }
-        }
-    }
-}
-
-@Composable
-private fun Header(
-    showDataSource: Boolean,
-    connectionStatus: ConnectionStatus,
-    activeSourceType: String?,
-    onSelectDataSource: (String) -> Unit,
-    onConnect: (serverAddress: String, dataSourceType: String) -> Unit,
-    onDisconnect: () -> Unit,
-    onSettingsClick: () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(HeaderHeight)
-    ) {
-        if (showDataSource) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .offset(x = 12.dp)
-            ) {
-                DebugDataSourceMenu(connectionStatus, activeSourceType, onSelectDataSource, onConnect, onDisconnect)
             }
         }
     }
@@ -256,16 +215,18 @@ private fun PortraitContent(
     resetPending: Boolean,
     connectionStatus: ConnectionStatus,
     activeSourceType: String?,
+    onConnectDashKit: () -> Unit,
     onEnrollTesla: () -> Unit,
-    onConnect: (serverAddress: String, dataSourceType: String) -> Unit,
-    onDisconnect: () -> Unit,
-    onSelectDataSource: (String) -> Unit,
     onBattery: () -> Unit,
     onClimate: () -> Unit,
     onDrive: () -> Unit,
     driveEnabled: Boolean
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
+        ConnectionStatusBar(connectionStatus, activeSourceType, onConnectDashKit)
+
+        Spacer(modifier = Modifier.height(GridGap))
+
         WidgetGrid(car = car, useImperial = useImperial, fillHeight = false, onBattery = onBattery, onClimate = onClimate)
 
         Spacer(modifier = Modifier.height(32.dp))
@@ -287,16 +248,15 @@ private fun PortraitContent(
         }
 
         DriveButton(onDrive, driveEnabled)
-        Spacer(modifier = Modifier.height(12.dp))
-        Box(modifier = Modifier.align(Alignment.CenterHorizontally)) {
-            DebugDataSourceMenu(connectionStatus, activeSourceType, onSelectDataSource, onConnect, onDisconnect)
-        }
     }
 }
 
 @Composable
 private fun LandscapeContent(
     minHeight: Dp,
+    connectionStatus: ConnectionStatus,
+    activeSourceType: String?,
+    onConnectDashKit: () -> Unit,
     car: CarState,
     useImperial: Boolean,
     bleManager: DashKitBleManager?,
@@ -309,35 +269,38 @@ private fun LandscapeContent(
     onDrive: () -> Unit,
     driveEnabled: Boolean
 ) {
-    Row(
+    // Exactly one screen tall, so landscape never scrolls: the connection
+    // header sits on top as in portrait and the grid takes what is left (its
+    // tiles switch to a compact layout when that is little).
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = minHeight)
-            .height(IntrinsicSize.Min),
-        horizontalArrangement = Arrangement.spacedBy(ScreenPadding)
+            .height(minHeight)
     ) {
-        WidgetGrid(
-            car = car,
-            useImperial = useImperial,
-            fillHeight = true,
-            onBattery = onBattery,
-            onClimate = onClimate,
+        ConnectionStatusBar(connectionStatus, activeSourceType, onConnectDashKit)
+        Spacer(modifier = Modifier.height(GridGap))
+        Row(
             modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-        )
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight(),
-            verticalArrangement = Arrangement.spacedBy(GridGap)
+                .fillMaxWidth()
+                .weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(ScreenPadding)
         ) {
+            WidgetGrid(
+                car = car,
+                useImperial = useImperial,
+                fillHeight = true,
+                onBattery = onBattery,
+                onClimate = onClimate,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+            )
+            // Starts at the grid's top edge instead of sinking to the bottom.
             Column(
                 modifier = Modifier
-                    .fillMaxWidth()
                     .weight(1f)
+                    .fillMaxHeight()
             ) {
-                Spacer(modifier = Modifier.weight(1f))
                 if (BuildConfig.DEBUG) {
                     TeslaTile(status = tesla, resetPending = resetPending, onEnroll = onEnrollTesla)
                 }
@@ -440,37 +403,62 @@ private fun InfoWidget(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null
 ) {
-    Column(
+    BoxWithConstraints(
         modifier = modifier
             .then(if (fillHeight) Modifier.fillMaxHeight() else Modifier.aspectRatio(1.4f))
             .background(DarkColors.Surface, RoundedCornerShape(16.dp))
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.SpaceBetween
     ) {
-        IconChip(icon = icon, tint = AccentColor, background = AccentColor.copy(alpha = 0.14f))
-        Column {
-            Text(
-                text = value,
-                color = Color.White,
-                fontSize = 26.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1
+        // Short landscape screens: a smaller chip, value and padding, and a
+        // one-line label, so the tile still shows everything without scrolling.
+        val compact = maxHeight < CompactTileHeight
+        val padding = if (compact) 12.dp else 16.dp
+        // Narrow tiles (small phones in landscape) shrink the value to fit its
+        // width; bold digits average about 0.6em.
+        val fitSize = ((maxWidth - padding * 2).value / (value.length.coerceAtLeast(1) * 0.6f))
+        val valueSize = minOf(if (compact) 22f else 26f, fitSize).sp
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            IconChip(
+                icon = icon,
+                tint = AccentColor,
+                background = AccentColor.copy(alpha = 0.14f),
+                size = if (compact) 28.dp else 36.dp
             )
-            Text(
-                text = label,
-                color = DarkColors.TextMuted,
-                fontSize = 13.sp
-            )
+            Column {
+                Text(
+                    text = value,
+                    color = Color.White,
+                    fontSize = valueSize,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = label,
+                    color = DarkColors.TextMuted,
+                    fontSize = 13.sp,
+                    maxLines = if (compact) 1 else Int.MAX_VALUE,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
 
+/** Below this the regular tile (36dp chip, 26sp value, 16dp padding) gets cramped. */
+private val CompactTileHeight = 128.dp
+
 @Composable
-internal fun IconChip(icon: ImageVector, tint: Color, background: Color) {
+internal fun IconChip(icon: ImageVector, tint: Color, background: Color, size: Dp = 36.dp) {
     Box(
         modifier = Modifier
-            .size(36.dp)
+            .size(size)
             .background(background, RoundedCornerShape(10.dp)),
         contentAlignment = Alignment.Center
     ) {
@@ -478,7 +466,7 @@ internal fun IconChip(icon: ImageVector, tint: Color, background: Color) {
             imageVector = icon,
             contentDescription = null,
             tint = tint,
-            modifier = Modifier.size(20.dp)
+            modifier = Modifier.size(size * 20 / 36)
         )
     }
 }

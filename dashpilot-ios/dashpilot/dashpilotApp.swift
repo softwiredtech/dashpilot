@@ -17,6 +17,8 @@ struct dashpilotApp: App {
     @State private var selectedTab = 0
     @State private var dashboardVisible = false
     @State private var dashboardPreviewPresented = false
+    @State private var keyboardVisible = false
+    @State private var cameraOnTrailingEdge = false
     @State private var autoStartGate = AutoStartDriveGate()
     @AppStorage(DisplaySettings.keyAutoStartDrive) private var autoStartDrive = false
 
@@ -46,13 +48,44 @@ struct dashpilotApp: App {
         WindowGroup {
             GeometryReader { geometry in
                 let landscape = geometry.size.width > geometry.size.height
-                HStack(spacing: 0) {
-                    mainTabs(landscape: landscape)
+                // AnyLayout keeps the TabView's identity across rotations, so each
+                // tab's navigation stack survives the switch between bar and rail.
+                let layout = landscape
+                    ? AnyLayout(HStackLayout(spacing: 0))
+                    : AnyLayout(VStackLayout(spacing: 0))
+                layout {
+                    mainTabs
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    if landscape && !dashboardVisible {
-                        AppNavigationRail(selection: $selectedTab)
+                    if !dashboardVisible && (landscape || !keyboardVisible) {
+                        AppNavigationBar(
+                            selection: $selectedTab,
+                            axis: landscape ? .vertical : .horizontal,
+                            onReselect: popToRoot
+                        )
                     }
                 }
+                // The trailing safe area only matters when the Dynamic Island is on
+                // that side; otherwise the rail runs right up to the screen edge.
+                .ignoresSafeArea(
+                    .container,
+                    edges: landscape && !cameraOnTrailingEdge ? .trailing : []
+                )
+                .onChange(of: geometry.size, initial: true) { _, _ in
+                    cameraOnTrailingEdge = Self.isCameraOnTrailingEdge()
+                }
+                // A 180° turn between the two landscapes keeps the size unchanged.
+                .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                        cameraOnTrailingEdge = Self.isCameraOnTrailingEdge()
+                    }
+                }
+            }
+            .background(Color.dashBackground.ignoresSafeArea())
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+                keyboardVisible = true
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                keyboardVisible = false
             }
             .overlay(alignment: .bottom) {
                 if let message = connectionVM.haMessage {
@@ -63,7 +96,7 @@ struct dashpilotApp: App {
                         .padding(.vertical, 10)
                         .background(Color.dashSurfaceSelected)
                         .clipShape(Capsule())
-                        .padding(.bottom, 48)
+                        .padding(.bottom, AppNavigationBar.barHeight + 16)
                         .transition(.opacity)
                         .allowsHitTesting(false)
                 }
@@ -119,16 +152,13 @@ struct dashpilotApp: App {
         }
     }
 
-    private func mainTabs(landscape: Bool) -> some View {
+    private var mainTabs: some View {
         TabView(selection: $selectedTab) {
             NavigationStack(path: $navigationPath) {
                 HomeView(navigationPath: $navigationPath)
                     .navigationDestination(for: AppRoute.self) { destination($0) }
             }
-            .toolbar(landscape || dashboardVisible ? .hidden : .visible, for: .tabBar)
-            .toolbarBackground(Color.dashSurface, for: .tabBar)
-            .toolbarBackground(.visible, for: .tabBar)
-            .toolbarColorScheme(.dark, for: .tabBar)
+            .toolbar(.hidden, for: .tabBar)
             .tabItem { Label("Drive", systemImage: "car.fill") }
             .tag(0)
 
@@ -136,10 +166,7 @@ struct dashpilotApp: App {
                 ControlsView(isRoot: true)
                     .navigationDestination(for: AppRoute.self) { destination($0) }
             }
-            .toolbar(landscape || dashboardVisible ? .hidden : .visible, for: .tabBar)
-            .toolbarBackground(Color.dashSurface, for: .tabBar)
-            .toolbarBackground(.visible, for: .tabBar)
-            .toolbarColorScheme(.dark, for: .tabBar)
+            .toolbar(.hidden, for: .tabBar)
             .tabItem { Label("Commands", systemImage: "slider.horizontal.3") }
             .tag(1)
 
@@ -147,10 +174,7 @@ struct dashpilotApp: App {
                 AutomationsView(isRoot: true)
                     .navigationDestination(for: AppRoute.self) { destination($0) }
             }
-            .toolbar(landscape || dashboardVisible ? .hidden : .visible, for: .tabBar)
-            .toolbarBackground(Color.dashSurface, for: .tabBar)
-            .toolbarBackground(.visible, for: .tabBar)
-            .toolbarColorScheme(.dark, for: .tabBar)
+            .toolbar(.hidden, for: .tabBar)
             .tabItem { Label("Automations", systemImage: "sparkles") }
             .tag(2)
 
@@ -158,10 +182,7 @@ struct dashpilotApp: App {
                 SettingsView(isRoot: true)
                     .navigationDestination(for: AppRoute.self) { destination($0) }
             }
-            .toolbar(landscape || dashboardVisible ? .hidden : .visible, for: .tabBar)
-            .toolbarBackground(Color.dashSurface, for: .tabBar)
-            .toolbarBackground(.visible, for: .tabBar)
-            .toolbarColorScheme(.dark, for: .tabBar)
+            .toolbar(.hidden, for: .tabBar)
             .tabItem { Label("Settings", systemImage: "gearshape.fill") }
             .tag(3)
         }
@@ -208,6 +229,21 @@ struct dashpilotApp: App {
         selectedTab = 0
     }
 
+    /// Tapping the selected Drive tab again returns it to the home screen.
+    /// In `.landscapeLeft` the top of the device, and with it the Dynamic Island
+    /// or notch, is on the right-hand (trailing) side of the screen.
+    private static func isCameraOnTrailingEdge() -> Bool {
+        let scene = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive } ?? UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }.first
+        return scene?.effectiveGeometry.interfaceOrientation == .landscapeLeft
+    }
+
+    private func popToRoot(_ tab: Int) {
+        if tab == 0 { navigationPath = NavigationPath() }
+    }
+
     /// Both Finish and Skip mark onboarding done so it never auto-triggers again.
     private func completeOnboarding() {
         onboardingCompleted = true
@@ -215,45 +251,71 @@ struct dashpilotApp: App {
     }
 }
 
-/// Uses the same tab selection in both orientations, preserving each navigation stack.
-private struct AppNavigationRail: View {
+/// The app's own tab bar: a bottom bar in portrait and a side rail in landscape,
+/// drawn the same way in both so the two orientations (and Android) match.
+/// The system tab bar is hidden on every tab, which also opts out of Liquid Glass.
+private struct AppNavigationBar: View {
+    static let barHeight: CGFloat = 64
+
     @Binding var selection: Int
+    let axis: Axis
+    let onReselect: (Int) -> Void
+
     private let labels: [LocalizedStringKey] = ["Drive", "Commands", "Automations", "Settings"]
     private let icons = ["car.fill", "slider.horizontal.3", "sparkles", "gearshape.fill"]
 
     var body: some View {
-        VStack(spacing: 8) {
-            Spacer(minLength: 0)
-            ForEach(labels.indices, id: \.self) { index in
-                Button { selection = index } label: {
-                    VStack(spacing: 4) {
-                        Image(systemName: icons[index])
-                            .font(.system(size: 20))
-                            .frame(width: 56, height: 32)
-                            .background {
-                                if selection == index {
-                                    Capsule().fill(Color.dashAccent.opacity(0.14))
-                                }
-                            }
-                        Text(labels[index])
-                            .font(.system(size: 11, weight: .medium))
-                            .lineLimit(2)
-                            .minimumScaleFactor(0.85)
-                            .multilineTextAlignment(.center)
-                    }
-                    .foregroundColor(selection == index ? .dashAccent : .dashTextMuted)
-                    .frame(maxWidth: .infinity, minHeight: 56)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(selection == index ? .isSelected : [])
+        if axis == .horizontal {
+            HStack(spacing: 0) { items }
+                .padding(.horizontal, 8)
+                .frame(height: Self.barHeight)
+                .frame(maxWidth: .infinity)
+                .background(Color.dashSurface.ignoresSafeArea(edges: [.bottom, .horizontal]))
+        } else {
+            VStack(spacing: 8) {
+                Spacer(minLength: 0)
+                items
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: 0)
+            .padding(.horizontal, 2)
+            .padding(.vertical, 8)
+            .frame(width: 72)
+            .frame(maxHeight: .infinity)
+            // Fills the trailing safe area too (when there is one, see the
+            // caller), so the rail runs to the screen edge like on Android.
+            .background(Color.dashSurface.ignoresSafeArea(edges: [.top, .bottom, .trailing]))
         }
-        .padding(.horizontal, 4)
-        .padding(.vertical, 8)
-        .frame(width: 108)
-        .frame(maxHeight: .infinity)
-        .background(Color.dashSurface.ignoresSafeArea(edges: [.top, .bottom, .trailing]))
+    }
+
+    private var items: some View {
+        ForEach(labels.indices, id: \.self) { index in
+            Button {
+                if selection == index {
+                    onReselect(index)
+                } else {
+                    selection = index
+                }
+            } label: {
+                VStack(spacing: 4) {
+                    Image(systemName: icons[index])
+                        .font(.system(size: 18))
+                        .frame(width: 52, height: 30)
+                        .background {
+                            if selection == index {
+                                Capsule().fill(Color.dashAccent.opacity(0.14))
+                            }
+                        }
+                    Text(labels[index])
+                        .font(.system(size: 11, weight: .medium))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                }
+                .foregroundColor(selection == index ? .dashAccent : .dashTextMuted)
+                .frame(maxWidth: .infinity, minHeight: 56)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(selection == index ? .isSelected : [])
+        }
     }
 }

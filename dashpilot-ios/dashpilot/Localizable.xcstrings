@@ -776,6 +776,22 @@
         }
       }
     },
+    "Connection failed — tap to retry" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbindung fehlgeschlagen — tippen zum Wiederholen"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sikertelen kapcsolódás — koppints az újrapróbáláshoz"
+          }
+        }
+      }
+    },
     "Continue" : {
       "localizations" : {
         "de" : {
@@ -2282,6 +2298,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Többujjas infotainment parancs"
+          }
+        }
+      }
+    },
+    "Not connected" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht verbunden"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nincs kapcsolat"
           }
         }
       }

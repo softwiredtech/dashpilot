@@ -21,12 +21,8 @@ struct HomeView: View {
                 ScrollView {
                     VStack(spacing: 0) {
                         if landscape {
-                            header(showDataSource: true)
-                            Spacer().frame(height: 8)
-                        }
-                        if landscape {
                             landscapeContent(
-                                minHeight: geo.size.height - 2 * DashMetrics.screenPadding - 52
+                                minHeight: geo.size.height - 2 * DashMetrics.screenPadding
                             )
                         } else {
                             portraitContent
@@ -41,6 +37,8 @@ struct HomeView: View {
 
     private var portraitContent: some View {
         VStack(spacing: 0) {
+            ConnectionStatusBar()
+            Spacer().frame(height: DashMetrics.gridGap)
             widgetGrid(fillHeight: false)
             Spacer().frame(height: 32)
             if hasPinnedControl {
@@ -48,39 +46,28 @@ struct HomeView: View {
                 Spacer().frame(height: 24)
             }
             actionButtons
-            Spacer().frame(height: 12)
-            DataSourceMenu()
         }
     }
 
     private func landscapeContent(minHeight: CGFloat) -> some View {
-        HStack(alignment: .top, spacing: DashMetrics.screenPadding) {
-            widgetGrid(fillHeight: true)
-            VStack(spacing: DashMetrics.gridGap) {
+        // The connection header sits on top, as in portrait.
+        VStack(spacing: DashMetrics.gridGap) {
+            ConnectionStatusBar()
+            // Both columns share the width and start at the same top edge.
+            HStack(alignment: .top, spacing: DashMetrics.screenPadding) {
+                widgetGrid(fillHeight: true)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 VStack(spacing: 12) {
-                    Spacer(minLength: 0)
                     if let control = pinnedControl {
                         pinnedButton(control)
                     }
                     driveButton
+                    Spacer(minLength: 0)
                 }
-                .frame(maxHeight: .infinity)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
         }
         .frame(minHeight: minHeight)
-    }
-
-    private func header(showDataSource: Bool) -> some View {
-        ZStack {
-            HStack {
-                Spacer()
-                if showDataSource {
-                    DataSourceMenu(alignment: .trailing)
-                        .offset(x: 12)
-                }
-            }
-        }
-        .frame(height: 44)
     }
 
     private func widgetGrid(fillHeight: Bool) -> some View {
@@ -208,60 +195,6 @@ struct HomeView: View {
         guard let state = dash, state.carState.odometer > 0 else { return "—" }
         let unit = state.displaySettings.useImperial ? "mi" : "km"
         return "\(Int(state.carState.odometer.rounded())) \(unit)"
-    }
-}
-
-// Separate view so 25 Hz dash updates don't rebuild the open Menu (taps get dropped).
-private struct DataSourceMenu: View {
-    var alignment: Alignment = .center
-    @Environment(ConnectionViewModel.self) var connectionVM
-
-    var body: some View {
-        VStack(spacing: 4) {
-            Menu {
-                if isIdle {
-                    Button("DashKit") { connectionVM.connectDashKit() }
-                    Button("Demo") { connectionVM.connectDemo() }
-                } else {
-                    Button("Disconnect") { connectionVM.disconnect() }
-                }
-            } label: {
-                HStack(spacing: 4) {
-                    Text(dataSourceLabel)
-                        .foregroundColor(.dashTextMuted)
-                        .font(.system(size: 13))
-                    Image(systemName: "arrowtriangle.down.fill")
-                        .font(.system(size: 9))
-                        .foregroundColor(.dashTextMuted)
-                }
-                .padding(.horizontal, 12)
-                .frame(height: 36)
-            }
-            if case .error(let message) = connectionVM.connectionStatus {
-                Text(message)
-                    .foregroundColor(.dashError)
-                    .font(.system(size: 12))
-                    .multilineTextAlignment(.center)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: alignment)
-    }
-
-    private var isIdle: Bool {
-        switch connectionVM.connectionStatus {
-        case .disconnected, .error: return true
-        case .connecting, .connected: return false
-        }
-    }
-
-    private var dataSourceLabel: LocalizedStringKey {
-        let name = connectionVM.activeSourceType?.displayName
-            ?? String(localized: "Data source")
-        switch connectionVM.connectionStatus {
-        case .connected: return "\(name) connected"
-        case .connecting: return "Connecting to \(name)…"
-        case .disconnected, .error: return "Data source"
-        }
     }
 }
 

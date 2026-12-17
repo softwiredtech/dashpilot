@@ -286,6 +286,8 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 8) {
             sectionTitle("Developer")
 
+            DataSourceRow()
+
             Button {
                 pickingRiveFile = true
             } label: {

@@ -1,5 +1,6 @@
 package com.softwiredtech.dashpilot.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -46,8 +47,14 @@ fun AppBottomNavigation(selectedTab: Int, onSelect: (Int) -> Unit) {
 
 @Composable
 fun AppNavigationRail(selectedTab: Int, onSelect: (Int) -> Unit) {
+    // The surface runs to the screen edge; the items only step aside when the
+    // camera cutout is on the rail's side (the end inset is zero otherwise).
     NavigationRail(
-        modifier = Modifier.fillMaxHeight().width(108.dp),
+        modifier = Modifier
+            .fillMaxHeight()
+            .background(DarkColors.Surface)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End))
+            .width(80.dp),
         containerColor = DarkColors.Surface,
         windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical)
     ) {
