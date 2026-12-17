@@ -19,8 +19,8 @@ struct dashpilotApp: App {
     @State private var selectedTab = 0
     @State private var dashboardVisible = false
     @State private var dashboardPreviewPresented = false
-    @State private var keyboardVisible = false
     @State private var cameraOnTrailingEdge = false
+    @State private var hasHinge = false
     @State private var autoStartGate = AutoStartDriveGate()
     @AppStorage(DisplaySettings.keyAutoStartDrive) private var autoStartDrive = false
 
@@ -50,28 +50,27 @@ struct dashpilotApp: App {
         WindowGroup {
             GeometryReader { geometry in
                 let landscape = geometry.size.width > geometry.size.height
-                // AnyLayout keeps the TabView's identity across rotations, so each
-                // tab's navigation stack survives the switch between bar and rail.
-                let layout = landscape
-                    ? AnyLayout(HStackLayout(spacing: 0))
-                    : AnyLayout(VStackLayout(spacing: 0))
-                layout {
-                    mainTabs
+                // Portrait uses the iOS tab bar. Landscape uses the app's side rail,
+                // since the iOS bar would sit at the bottom and take height a car
+                // mount can't spare. Foldables such as iPhone Duo keep the iOS bar:
+                // iOS puts it in the status strip on the side.
+                let systemTabBar = !landscape || hasHinge
+                HStack(spacing: 0) {
+                    // The dashboard is full screen: its own .toolbar(.hidden) does not
+                    // win over the tab's setting, so it is folded in here.
+                    mainTabs(systemTabBar: systemTabBar && !dashboardVisible)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    if !dashboardVisible && (landscape || !keyboardVisible) {
-                        AppNavigationBar(
-                            selection: $selectedTab,
-                            axis: landscape ? .vertical : .horizontal,
-                            onReselect: popToRoot
-                        )
+                    if !systemTabBar && !dashboardVisible {
+                        AppNavigationRail(selection: $selectedTab, onReselect: popToRoot)
                     }
                 }
                 // The trailing safe area only matters when the Dynamic Island is on
                 // that side; otherwise the rail runs right up to the screen edge.
                 .ignoresSafeArea(
                     .container,
-                    edges: landscape && !cameraOnTrailingEdge ? .trailing : []
+                    edges: !systemTabBar && !cameraOnTrailingEdge ? .trailing : []
                 )
+                .background(HingeDetector(hasHinge: $hasHinge))
                 .onChange(of: geometry.size, initial: true) { _, _ in
                     cameraOnTrailingEdge = Self.isCameraOnTrailingEdge()
                 }
@@ -83,12 +82,6 @@ struct dashpilotApp: App {
                 }
             }
             .background(Color.dashBackground.ignoresSafeArea())
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-                keyboardVisible = true
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-                keyboardVisible = false
-            }
             .overlay(alignment: .bottom) {
                 if let message = connectionVM.haMessage {
                     Text(message)
@@ -98,7 +91,8 @@ struct dashpilotApp: App {
                         .padding(.vertical, 10)
                         .background(Color.dashSurfaceSelected)
                         .clipShape(Capsule())
-                        .padding(.bottom, AppNavigationBar.barHeight + 16)
+                        // Clears the tab bar.
+                        .padding(.bottom, 80)
                         .transition(.opacity)
                         .allowsHitTesting(false)
                 }
@@ -154,13 +148,15 @@ struct dashpilotApp: App {
         }
     }
 
-    private var mainTabs: some View {
+    /// `systemTabBar` shows the iOS tab bar; otherwise it is hidden on every
+    /// tab and `AppNavigationRail` stands in for it.
+    private func mainTabs(systemTabBar: Bool) -> some View {
         TabView(selection: $selectedTab) {
             NavigationStack(path: $navigationPath) {
                 HomeView(navigationPath: $navigationPath)
                     .navigationDestination(for: AppRoute.self) { destination($0) }
             }
-            .toolbar(.hidden, for: .tabBar)
+            .toolbar(systemTabBar ? .automatic : .hidden, for: .tabBar)
             .tabItem { Label("Drive", systemImage: "car.fill") }
             .tag(0)
 
@@ -168,7 +164,7 @@ struct dashpilotApp: App {
                 ControlsView(isRoot: true)
                     .navigationDestination(for: AppRoute.self) { destination($0) }
             }
-            .toolbar(.hidden, for: .tabBar)
+            .toolbar(systemTabBar ? .automatic : .hidden, for: .tabBar)
             .tabItem { Label("Commands", systemImage: "slider.horizontal.3") }
             .tag(1)
 
@@ -176,7 +172,7 @@ struct dashpilotApp: App {
                 AutomationsView(isRoot: true)
                     .navigationDestination(for: AppRoute.self) { destination($0) }
             }
-            .toolbar(.hidden, for: .tabBar)
+            .toolbar(systemTabBar ? .automatic : .hidden, for: .tabBar)
             .tabItem { Label("Automations", systemImage: "sparkles") }
             .tag(2)
 
@@ -184,7 +180,7 @@ struct dashpilotApp: App {
                 SettingsView(isRoot: true)
                     .navigationDestination(for: AppRoute.self) { destination($0) }
             }
-            .toolbar(.hidden, for: .tabBar)
+            .toolbar(systemTabBar ? .automatic : .hidden, for: .tabBar)
             .tabItem { Label("Settings", systemImage: "gearshape.fill") }
             .tag(3)
         }
@@ -255,48 +251,57 @@ struct dashpilotApp: App {
     }
 }
 
-/// The app's own tab bar: a bottom bar in portrait and a side rail in landscape,
-/// drawn the same way in both so the two orientations (and Android) match.
-/// The system tab bar is hidden on every tab, which also opts out of Liquid Glass.
-private struct AppNavigationBar: View {
-    static let barHeight: CGFloat = 64
+/// Reports whether the device has a hinge, i.e. is a foldable such as iPhone Duo.
+/// `UIHingeInteraction` is new in the iOS 27.1 SDK; older SDKs (CI) build without it.
+private struct HingeDetector: UIViewRepresentable {
+    @Binding var hasHinge: Bool
 
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        #if canImport(UIKit, _version: 9127.0.85)
+        if #available(iOS 27.1, *) {
+            let binding = $hasHinge
+            view.addInteraction(UIHingeInteraction { _, update in
+                // `hinge` is nil off foldables, and when the view leaves a
+                // hierarchy that reports hinges.
+                if let hinge = update.hinge, hinge.status != .unknown, !binding.wrappedValue {
+                    binding.wrappedValue = true
+                }
+            })
+        }
+        #endif
+        return view
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {}
+}
+
+/// The app's side rail for landscape, where the iOS tab bar would take height
+/// at the bottom. Matches the Android rail.
+private struct AppNavigationRail: View {
     @Binding var selection: Int
-    let axis: Axis
     let onReselect: (Int) -> Void
 
     private let labels: [LocalizedStringKey] = ["Drive", "Commands", "Automations", "Settings"]
     private let icons = ["car.fill", "slider.horizontal.3", "sparkles", "gearshape.fill"]
 
     var body: some View {
-        bar
-            // VoiceOver reads it as a tab bar ("Tab, 1 of 4").
-            .accessibilityElement(children: .contain)
-            .accessibilityAddTraits(.isTabBar)
-    }
-
-    @ViewBuilder
-    private var bar: some View {
-        if axis == .horizontal {
-            HStack(spacing: 0) { items }
-                .padding(.horizontal, 8)
-                .frame(height: Self.barHeight)
-                .frame(maxWidth: .infinity)
-                .background(Color.dashSurface.ignoresSafeArea(edges: [.bottom, .horizontal]))
-        } else {
-            VStack(spacing: 8) {
-                Spacer(minLength: 0)
-                items
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 2)
-            .padding(.vertical, 8)
-            .frame(width: 72)
-            .frame(maxHeight: .infinity)
-            // Fills the trailing safe area too (when there is one, see the
-            // caller), so the rail runs to the screen edge like on Android.
-            .background(Color.dashSurface.ignoresSafeArea(edges: [.top, .bottom, .trailing]))
+        VStack(spacing: 8) {
+            Spacer(minLength: 0)
+            items
+            Spacer(minLength: 0)
         }
+        .padding(.horizontal, 2)
+        .padding(.vertical, 8)
+        .frame(width: 72)
+        .frame(maxHeight: .infinity)
+        // Fills the trailing safe area too (when there is one, see the
+        // caller), so the rail runs to the screen edge like on Android.
+        .background(Color.dashSurface.ignoresSafeArea(edges: [.top, .bottom, .trailing]))
+        // VoiceOver reads it as a tab bar ("Tab, 1 of 4").
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isTabBar)
     }
 
     private var items: some View {
