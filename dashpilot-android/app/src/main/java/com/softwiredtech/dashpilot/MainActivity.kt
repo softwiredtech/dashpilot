@@ -11,6 +11,9 @@ import android.view.WindowInsetsController
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowCompat
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.core.content.ContextCompat
@@ -20,7 +23,6 @@ import androidx.compose.foundation.layout.WindowInsets as ComposeWindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import com.softwiredtech.dashpilot.ui.AppBottomNavigation
@@ -295,6 +297,20 @@ class MainActivity : ComponentActivity() {
                 val showTabs = onDrive || onCommands || onAutomations || onSettings
 
                 val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+                // Like iOS, the main screens drop the status bar in landscape, where
+                // height is scarce; a swipe from the top brings it back for a moment.
+                // The dashboard manages all system bars itself (see above).
+                LaunchedEffect(onDashboard, showTabs, landscape) {
+                    if (onDashboard) return@LaunchedEffect
+                    val controller = WindowCompat.getInsetsController(window, window.decorView)
+                    if (showTabs && landscape) {
+                        controller.systemBarsBehavior =
+                            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                        controller.hide(WindowInsetsCompat.Type.statusBars())
+                    } else {
+                        controller.show(WindowInsetsCompat.Type.statusBars())
+                    }
+                }
                 val selectedTab = listOf(onDrive, onCommands, onAutomations, onSettings).indexOf(true)
                 val selectTab: (Int) -> Unit = { index ->
                     if (index != selectedTab) {
@@ -323,12 +339,15 @@ class MainActivity : ComponentActivity() {
                     Row(
                         modifier = Modifier.fillMaxSize().padding(bottom = bottomPadding)
                             .consumeWindowInsets(PaddingValues(bottom = bottomPadding))
-                            .then(if (showTabs && landscape) Modifier.windowInsetsPadding(
-                                ComposeWindowInsets.safeDrawing.only(WindowInsetsSides.End)
-                            ) else Modifier)
                     ) {
                         NavHost(
-                            modifier = Modifier.weight(1f),
+                            // The rail sits on the end edge and pads itself for a
+                            // camera cutout there, so the screens can ignore that side.
+                            modifier = Modifier.weight(1f).then(
+                                if (showTabs && landscape) Modifier.consumeWindowInsets(
+                                    ComposeWindowInsets.safeDrawing.only(WindowInsetsSides.End)
+                                ) else Modifier
+                            ),
                             navController = navController,
                             startDestination = SetupRoute,
                             enterTransition = { EnterTransition.None },
@@ -486,6 +505,7 @@ class MainActivity : ComponentActivity() {
                             }
                             composable<SettingsRoute> {
                                 val manager by connectionVM.bleManager.collectAsState()
+                                val settingsSourceType by connectionVM.activeSourceType.collectAsState()
                                 SettingsScreen(
                                     isRoot = true,
                                     autoStartDrive = autoStartDrive,
@@ -509,7 +529,16 @@ class MainActivity : ComponentActivity() {
                                         navController.navigate(DashboardPreviewRoute(dashboard.type.name.lowercase(), dashboard.url))
                                     },
                                     carModel = carModel,
-                                    onCarModelChanged = { connectionVM.updateCarModel(context, it) }
+                                    onCarModelChanged = { connectionVM.updateCarModel(context, it) },
+                                    connectionStatus = connectionStatus,
+                                    activeSourceType = settingsSourceType,
+                                    onConnect = { serverAddress, dataSourceType ->
+                                        connectionVM.connect(
+                                            context, serverAddress, dataSourceType,
+                                            userInitiated = true
+                                        )
+                                    },
+                                    onDisconnect = { connectionVM.disconnect(context) }
                                 )
                             }
                             composable<TeslaEnrollRoute> {

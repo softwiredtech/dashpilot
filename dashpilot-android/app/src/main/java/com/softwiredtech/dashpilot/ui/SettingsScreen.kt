@@ -158,7 +158,11 @@ fun SettingsScreen(
     onReplayOnboarding: () -> Unit = {},
     onPreviewDashboard: (com.softwiredtech.dashpilot.datamodel.dash.DashboardConfig) -> Unit = {},
     carModel: CarModel = CarModel.TESLA_LEGACY,
-    onCarModelChanged: (CarModel) -> Unit = {}
+    onCarModelChanged: (CarModel) -> Unit = {},
+    connectionStatus: ConnectionStatus = ConnectionStatus.Disconnected,
+    activeSourceType: String? = null,
+    onConnect: (serverAddress: String, dataSourceType: String) -> Unit = { _, _ -> },
+    onDisconnect: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val sharedPrefs = remember { context.getSharedPreferences(DASH_PREFS_NAME, Context.MODE_PRIVATE) }
@@ -408,7 +412,11 @@ fun SettingsScreen(
 
             DeveloperSection(
                 selectedDashboardId = selectedDashboardId.value,
-                onDashboardSelected = { id -> selectedDashboardId.value = id }
+                onDashboardSelected = { id -> selectedDashboardId.value = id },
+                connectionStatus = connectionStatus,
+                activeSourceType = activeSourceType,
+                onConnect = onConnect,
+                onDisconnect = onDisconnect
             )
 
             if (BuildConfig.DEBUG) {
@@ -487,7 +495,14 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun DeveloperSection(selectedDashboardId: String, onDashboardSelected: (String) -> Unit) {
+private fun DeveloperSection(
+    selectedDashboardId: String,
+    onDashboardSelected: (String) -> Unit,
+    connectionStatus: ConnectionStatus,
+    activeSourceType: String?,
+    onConnect: (serverAddress: String, dataSourceType: String) -> Unit,
+    onDisconnect: () -> Unit
+) {
     val context = LocalContext.current
     var urlDraft by remember { mutableStateOf(getDevDashboardUrl(context)) }
     var urlInvalid by remember { mutableStateOf(false) }
@@ -533,6 +548,14 @@ private fun DeveloperSection(selectedDashboardId: String, onDashboardSelected: (
 
     SectionHeader(stringResource(R.string.settings_section_developer))
     Spacer(modifier = Modifier.height(4.dp))
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(text = stringResource(R.string.data_source), color = Color.White, fontSize = 16.sp)
+        DebugDataSourceMenu(connectionStatus, activeSourceType, {}, onConnect, onDisconnect)
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
