@@ -176,7 +176,11 @@ final class ConnectionViewModel {
 
         let manager = DashKitBleManager()
         bleManager = manager
-        firmwareUpdateManager = FirmwareUpdateManager(manager: manager)
+        let updateManager = FirmwareUpdateManager(manager: manager)
+        firmwareUpdateManager = updateManager
+        // Read the firmware version on every connect for feature checks,
+        // not only when DashKit settings open.
+        updateManager.start()
         manager.onStateChange = { [weak self] state in
             guard let self, self.bleManager === manager else { return }
             // Reflect BLE drops, retries, and errors in the UI status, but keep
@@ -184,6 +188,9 @@ final class ConnectionViewModel {
             // (mirrors Android).
             switch state {
             case .connecting, .disconnected, .error:
+                ControlsState.shared.regenLimit = VehicleControl.regenLimitDefault
+                ControlsState.shared.regenLimitSelectable = true
+                ControlsState.shared.carInGear = false
                 if self.connectionStatus != state {
                     self.connectionStatus = state
                 }
@@ -229,6 +236,22 @@ final class ConnectionViewModel {
         let defaults = UserDefaults.standard
         VehicleControl.sendAcSwingSide(manager, side: defaults.integer(forKey: "ac_swing_side"))
         VehicleControl.sendAcSwingIntensity(manager, intensity: defaults.object(forKey: "ac_swing_intensity") as? Int ?? 2)
+        // The regen limit is not resent on purpose: a stale limit must never
+        // be applied again automatically.
+    }
+
+    /// Sends a regen limit (percent, or `VehicleControl.regenLimitDefault`)
+    /// and shows it as selected if the write went out. The value lives in
+    /// `ControlsState.regenLimit`, which the cycle control also moves. It is
+    /// not persisted and never resent: the firmware drops the limit on its
+    /// own (in P, on reboot).
+    func setRegenLimit(_ percent: Int) {
+        guard ControlsState.shared.regenLimitAvailable else { return }
+        let sent = bleManager.map { VehicleControl.sendRegenLimit($0, percent: percent) }
+            ?? ControlsState.shared.demoMode
+        if sent {
+            ControlsState.shared.regenLimit = percent
+        }
     }
 
     // MARK: - Demo mode
@@ -238,6 +261,7 @@ final class ConnectionViewModel {
         if case .error = connectionStatus { disconnect() }  // drop failed-session remnants
         connectionStatus = .connecting
         activeSourceType = .demo
+        ControlsState.shared.demoMode = true
 
         let ds = DemoDataSource()
         dataSource = ds
@@ -268,6 +292,10 @@ final class ConnectionViewModel {
         bleManager = nil
         activeSourceType = nil
         latestDashState = nil
+        ControlsState.shared.regenLimit = VehicleControl.regenLimitDefault
+        ControlsState.shared.regenLimitSelectable = true
+        ControlsState.shared.carInGear = false
+        ControlsState.shared.demoMode = false
         connectionStatus = .disconnected
     }
 
@@ -283,6 +311,7 @@ final class ConnectionViewModel {
             UIDevice.current.isBatteryMonitoringEnabled = true
             var lastGestureSeq: Int?
             var lastFiredAt: TimeInterval = 0
+            var lastGear: Float?
             for await carState in ds.incomingMessages {
                 if resyncDashKit {
                     let seq = carState.gestureSeq
@@ -300,6 +329,19 @@ final class ConnectionViewModel {
                                 self?.showHaResult(result)
                             }
                         }
+                    }
+                }
+                // The firmware drops the regen limit when the car shifts into
+                // P (DI_gear 1), so the app shows the car default from then on.
+                if carState.gear == 1 && lastGear != 1 {
+                    ControlsState.shared.regenLimit = VehicleControl.regenLimitDefault
+                }
+                lastGear = carState.gear
+                // Other values (0 invalid, 7 not available) keep the last state.
+                if (1...4).contains(carState.gear) {
+                    let inGear = carState.gear != 1
+                    if ControlsState.shared.carInGear != inGear {
+                        ControlsState.shared.carInGear = inGear
                     }
                 }
                 if self.connectionStatus != .connected &&

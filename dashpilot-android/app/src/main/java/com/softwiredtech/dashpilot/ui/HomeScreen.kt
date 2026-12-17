@@ -377,7 +377,7 @@ private fun PinnedButton(action: ControlAction, bleManager: DashKitBleManager?) 
     ControlActionButton(
         action = action,
         pinned = true,
-        enabled = bleManager != null,
+        enabled = bleManager != null && action.available(),
         onClick = { action.perform(bleManager) },
         onLongClick = null
     )

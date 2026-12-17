@@ -254,6 +254,10 @@
     <string name="control_unlatch_front_right">Unlatch Passenger Door</string>
     <string name="control_unlatch_rear_left">Unlatch Rear Left Door</string>
     <string name="control_unlatch_rear_right">Unlatch Rear Right Door</string>
+    <string name="control_regen_limit_cycle">Regen Limit (Cycle)</string>
+    <string name="control_regen_limit_value">Regen Limit: %1$s</string>
+    <string name="control_pin_to_drive">Pin to Drive</string>
+    <string name="control_unpin_from_drive">Unpin from Drive</string>
 
     <!-- Automations -->
     <string name="automations_title">Automations</string>
@@ -279,6 +283,11 @@
     <string name="automations_ac_swing_full">Full</string>
     <string name="automations_section_driving">Driving</string>
     <string name="automations_kickdown_title">Kick-down</string>
+    <string name="automations_regen_limit_title">Regen Limit</string>
+    <string name="automations_regen_limit_subtitle">Resets when the car shifts to P.</string>
+    <string name="automations_regen_limit_drive_only">Shift to Drive to set a limit.</string>
+    <string name="automations_regen_limit_off">Off</string>
+    <string name="automations_regen_limit_default">Default</string>
     <string name="automations_kickdown_subtitle">Switch from Chill to Standard while the accelerator is pressed past the threshold. Reverts when you ease off.</string>
     <string name="automations_pedal_threshold">Pedal threshold</string>
     <string name="automations_multitouch_title">Multi-touch infotainment trigger</string>
@@ -388,6 +397,10 @@
     <string name="commands_category_storage">Storage</string>
     <string name="commands_category_mirrors">Mirrors</string>
     <string name="commands_category_climate">Climate</string>
+    <string name="commands_category_driving">Driving</string>
+    <string name="firmware_feature_reading_version">Checking DashKit firmware…</string>
+    <string name="firmware_feature_needs_update">Requires DashKit firmware %1$s or later.</string>
+    <string name="firmware_feature_update_button">Update Firmware</string>
     <string name="commands_category_battery_charging">Battery &amp; charging</string>
     <string name="commands_category_expand">Expand category</string>
     <string name="commands_category_collapse">Collapse category</string>

@@ -105,6 +105,8 @@ struct AutomationsView: View {
                             )
                         }
                     }
+                    Spacer().frame(height: 8)
+                    RegenLimitRow()
                 }
                 .padding(DashMetrics.screenPadding)
             }
@@ -288,6 +290,66 @@ struct AcSwingRow: View {
     }
 }
 
+/// Values for the regen limit choices, in display order.
+private let regenLimitOptions = VehicleControl.regenLimitSteps
+
+/// Segment labels: Off, locale-formatted percentages, Default.
+private let regenLimitLabels: [LocalizedStringKey] = regenLimitOptions.map { value in
+    switch value {
+    case 0: return "Off"
+    case 1...100: return LocalizedStringKey(value.formatted(.percent))
+    default: return "Default"
+    }
+}
+
+/// Regen limit. Session-only: shows `ControlsState.regenLimit`,
+/// which the cycle control also moves. It goes back to Default when the
+/// DashKit link drops and when the car shifts into P. Available
+/// only while the car is in gear.
+struct RegenLimitRow: View {
+    @Environment(ConnectionViewModel.self) private var connectionVM
+
+    private var selection: Binding<Int> {
+        Binding(
+            get: { regenLimitOptions.firstIndex(of: ControlsState.shared.regenLimit) ?? regenLimitOptions.count - 1 },
+            set: { connectionVM.setRegenLimit(regenLimitOptions[$0]) }
+        )
+    }
+
+    var body: some View {
+        let available = ControlsState.shared.regenLimitAvailable
+        // The firmware version is known only while connected.
+        let firmware = connectionVM.connectionStatus == .connected
+            ? FirmwareFeatures.shared.support(for: .regenLimit)
+            : .supported
+        AutomationRow(
+            icon: "bolt.badge.automatic",
+            title: "Regen Limit",
+            subtitle: firmware.unavailableReason
+                ?? (available
+                    ? "Resets when the car shifts to P."
+                    : "Shift to Drive to set a limit."),
+            isOn: nil
+        ) {
+            SegmentedSelector(options: regenLimitLabels, selection: selection)
+                .disabled(!available)
+                .opacity(available ? 1 : 0.4)
+                .padding(.top, 12)
+            if case .needsUpdate = firmware {
+                // A direct link, not a description of where the setting is.
+                NavigationLink(value: AppRoute.dashKitSettings) {
+                    Text("Update Firmware")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(.dashAccent)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 4)
+            }
+        }
+    }
+}
+
 struct ChoiceFooter: View {
     let label: LocalizedStringKey
     let options: [LocalizedStringKey]
@@ -310,6 +372,7 @@ struct SegmentedSelector: View {
     let options: [LocalizedStringKey]
     @Binding var selection: Int
     var background: Color = .dashBackground
+    @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         HStack(spacing: 3) {
@@ -320,16 +383,20 @@ struct SegmentedSelector: View {
                 } label: {
                     Text(options[index])
                         .font(.system(size: 14, weight: isSelected ? .semibold : .regular))
-                        .foregroundColor(isSelected ? .white : .dashTextMuted)
+                        // Dark text on the accent: white on it is only 2.4:1.
+                        // Disabled, the selection turns gray like a system control.
+                        .foregroundColor(isSelected ? (isEnabled ? .dashBackground : .white) : .dashTextMuted)
                         .lineLimit(1)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
-                        .background(isSelected ? Color.dashAccent : Color.clear)
+                        .background(isSelected ? (isEnabled ? Color.dashAccent : Color.white.opacity(0.16)) : Color.clear)
                         .clipShape(RoundedRectangle(cornerRadius: 8))
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
+        .accessibilityElement(children: .contain)
         .padding(3)
         .background(background)
         .clipShape(RoundedRectangle(cornerRadius: DashMetrics.smallCorner))

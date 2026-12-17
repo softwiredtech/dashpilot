@@ -2,9 +2,15 @@ package com.softwiredtech.dashpilot.ui
 
 import android.widget.NumberPicker
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.alpha
 import com.softwiredtech.dashpilot.datamodel.dash.AcSwingSettings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.clickable
+import java.text.NumberFormat
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Air
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Highlight
 import androidx.compose.material.icons.rounded.Speed
@@ -47,6 +54,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.softwiredtech.dashpilot.ble.FeatureSupport
+import com.softwiredtech.dashpilot.ble.FirmwareFeature
+import com.softwiredtech.dashpilot.ble.FirmwareFeatures
+import com.softwiredtech.dashpilot.ble.VehicleControl
+import com.softwiredtech.dashpilot.ui.controls.ControlsState
 import com.softwiredtech.dashpilot.ui.theme.AccentColor
 import com.softwiredtech.dashpilot.ui.theme.DarkColors
 import androidx.compose.ui.res.stringResource
@@ -77,6 +89,10 @@ fun AutomationsScreen(
     onSportKickdownChange: (Boolean) -> Unit,
     sportKickdownPercent: Int,
     onSportKickdownPercentChange: (Int) -> Unit,
+    regenLimit: Int,
+    onRegenLimitChange: (Int) -> Unit,
+    dashKitConnected: Boolean,
+    onUpdateFirmware: () -> Unit,
     onBack: () -> Unit,
     isRoot: Boolean = false
 ) {
@@ -175,6 +191,8 @@ fun AutomationsScreen(
                     }
                 } else null
             )
+            Spacer(modifier = Modifier.height(8.dp))
+            RegenLimitRow(regenLimit, onRegenLimitChange, dashKitConnected, onUpdateFirmware)
         }
     }
 }
@@ -297,6 +315,81 @@ internal fun AcSwingRow(value: AcSwingSettings, onChange: (AcSwingSettings) -> U
     )
 }
 
+// Values for the regen limit choices, in display order.
+private val REGEN_LIMIT_OPTIONS = VehicleControl.REGEN_LIMIT_STEPS
+
+/**
+ * Regen limit. Session-only: shows `ControlsState.regenLimit`,
+ * which the cycle control also moves. It goes back to Default when the
+ * DashKit link drops and when the car shifts into P. Available only while the
+ * car is in gear, and only on firmware that has the command.
+ */
+@Composable
+internal fun RegenLimitRow(
+    value: Int,
+    onChange: (Int) -> Unit,
+    connected: Boolean,
+    onUpdateFirmware: () -> Unit,
+) {
+    val available = ControlsState.regenLimitAvailable
+    // The firmware version is known only while connected.
+    val firmware = if (connected) FirmwareFeatures.support(FirmwareFeature.REGEN_LIMIT) else FeatureSupport.Supported
+    val firmwareReason = firmware.unavailableReason()
+    val percent = remember { NumberFormat.getPercentInstance() }
+    AutomationRow(
+        icon = Icons.Rounded.Bolt,
+        title = stringResource(R.string.automations_regen_limit_title),
+        subtitle = firmwareReason ?: stringResource(
+            if (available) R.string.automations_regen_limit_subtitle
+            else R.string.automations_regen_limit_drive_only
+        ),
+        checked = false,
+        onToggle = null,
+        extraContent = {
+            Spacer(modifier = Modifier.height(12.dp))
+            SegmentedSelector(
+                options = REGEN_LIMIT_OPTIONS.map {
+                    when (it) {
+                        0 -> stringResource(R.string.automations_regen_limit_off)
+                        in 1..100 -> percent.format(it / 100.0)
+                        else -> stringResource(R.string.automations_regen_limit_default)
+                    }
+                },
+                selected = REGEN_LIMIT_OPTIONS.indexOf(value).takeIf { it >= 0 } ?: REGEN_LIMIT_OPTIONS.lastIndex,
+                onSelect = { onChange(REGEN_LIMIT_OPTIONS[it]) },
+                enabled = available
+            )
+            if (firmware is FeatureSupport.NeedsUpdate) {
+                // A direct link, not a description of where the setting is.
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(role = Role.Button, onClick = onUpdateFirmware),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = stringResource(R.string.firmware_feature_update_button),
+                        color = AccentColor,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+    )
+}
+
+/** Why a control is disabled, or null when the feature is supported. */
+@Composable
+internal fun FeatureSupport.unavailableReason(): String? = when (this) {
+    FeatureSupport.Supported -> null
+    FeatureSupport.Unknown -> stringResource(R.string.firmware_feature_reading_version)
+    is FeatureSupport.NeedsUpdate -> stringResource(R.string.firmware_feature_needs_update, minimum)
+}
+
 @Composable
 private fun ChoiceFooter(label: String, options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
     Spacer(modifier = Modifier.height(12.dp))
@@ -311,14 +404,17 @@ internal fun SegmentedSelector(
     selected: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    containerColor: Color = DarkColors.Background
+    containerColor: Color = DarkColors.Background,
+    enabled: Boolean = true
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .alpha(if (enabled) 1f else 0.4f)
             .clip(RoundedCornerShape(10.dp))
             .background(containerColor)
-            .padding(3.dp),
+            .padding(3.dp)
+            .selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         options.forEachIndexed { index, option ->
@@ -327,14 +423,26 @@ internal fun SegmentedSelector(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(if (isSelected) AccentColor else Color.Transparent)
-                    .clickable { onSelect(index) }
+                    // Disabled, the selection turns gray like a system control.
+                    .background(
+                        when {
+                            !isSelected -> Color.Transparent
+                            enabled -> AccentColor
+                            else -> Color.White.copy(alpha = 0.16f)
+                        }
+                    )
+                    .selectable(selected = isSelected, enabled = enabled, role = Role.RadioButton) { onSelect(index) }
                     .padding(vertical = 8.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = option,
-                    color = if (isSelected) Color.White else DarkColors.TextMuted,
+                    // Dark text on the accent: white on it is only 2.4:1.
+                    color = when {
+                        !isSelected -> DarkColors.TextMuted
+                        enabled -> DarkColors.Background
+                        else -> Color.White
+                    },
                     fontSize = 14.sp,
                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                     maxLines = 1
@@ -362,7 +470,9 @@ internal fun AutomationRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(enabled = onToggle != null) { onToggle?.invoke() },
+                // No clickable without a toggle: even disabled, it takes the press,
+                // so a long press on the row (Pin to Drive) would never arrive.
+                .then(if (onToggle != null) Modifier.clickable { onToggle() } else Modifier),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(

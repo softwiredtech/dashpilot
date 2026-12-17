@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Air
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SouthEast
 import androidx.compose.material.icons.rounded.EvStation
 import androidx.compose.material.icons.rounded.Flip
@@ -36,6 +38,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.softwiredtech.dashpilot.ble.FirmwareFeature
+import com.softwiredtech.dashpilot.ble.FirmwareFeatures
 import com.softwiredtech.dashpilot.ble.VehicleControl
 import com.softwiredtech.dashpilot.datasource.DashKitBleManager
 import com.softwiredtech.dashpilot.ui.theme.AccentColor
@@ -56,6 +60,24 @@ object ControlsState {
     // The firmware picks the injected value (HIGH/OFF) from the live bus when it
     // starts, so there's no readback and this is just on/off for the override.
     var rearFanOn by mutableStateOf(false)
+    // The regen limit that the firmware applies. The firmware reports it in the
+    // CAN stream (DASHKIT_STATUS_REGEN_LIMIT_ID), and that report wins. Until
+    // it comes, the percentage row and the cycle control set it at once, and
+    // the app resets it on a link drop and when the car shifts into P.
+    var regenLimit by mutableStateOf(VehicleControl.REGEN_LIMIT_DEFAULT)
+    // False while the car's drive system is asleep: the firmware then refuses
+    // a regen limit. True until the firmware reports something else.
+    var regenLimitSelectable by mutableStateOf(true)
+    // True while the car is in R, N or D.
+    var carInGear by mutableStateOf(false)
+    // The regen limit works only while the car drives, so the app offers it
+    // only in gear. The firmware flag covers a car that stopped sending data.
+    // Older firmware does not have the command.
+    val regenLimitAvailable: Boolean
+        get() = carInGear && regenLimitSelectable && FirmwareFeatures.supports(FirmwareFeature.REGEN_LIMIT)
+    // True while the demo data source runs. There is no DashKit then, so the
+    // regen controls change regenLimit without a BLE write.
+    var demoMode by mutableStateOf(false)
 }
 
 /** Categories change presentation only; command IDs and gesture codes stay stable. */
@@ -64,6 +86,7 @@ enum class ControlCategory(val titleRes: Int, val icon: ImageVector) {
     STORAGE(R.string.commands_category_storage, Icons.Rounded.Inbox),
     MIRRORS(R.string.commands_category_mirrors, Icons.Rounded.Flip),
     CLIMATE(R.string.commands_category_climate, Icons.Rounded.Air),
+    DRIVING(R.string.commands_category_driving, Icons.Rounded.Speed),
     BATTERY_CHARGING(R.string.commands_category_battery_charging, Icons.Rounded.EvStation)
 }
 
@@ -84,8 +107,28 @@ data class ControlAction(
     val gestureValue: Int,
     // Nullable manager: when null (e.g. debug testing without a DashKit) the
     // command is simulated — toggle state still flips, momentary actions no-op.
-    val perform: (DashKitBleManager?) -> Unit
+    val perform: (DashKitBleManager?) -> Unit,
+    // False keeps the control out of the Controls list. It stays available for
+    // multi-finger taps.
+    val showInControls: Boolean = true,
+    // Button text when it differs from labelRes (which the multi-finger menu
+    // uses), e.g. to show a live value.
+    val displayLabel: (@Composable () -> String)? = null,
+    // False disables the button where it is pinned, e.g. outside of gear.
+    val available: () -> Boolean = { true },
 )
+
+// The id of the regen limit cycle control. Pinning it puts the current limit
+// on the Drive screen.
+const val REGEN_LIMIT_CYCLE_CONTROL_ID = "regen_limit_cycle"
+
+/** "Off", a locale-formatted percentage, or "Default". */
+@Composable
+fun regenLimitText(value: Int): String = when (value) {
+    0 -> stringResource(R.string.automations_regen_limit_off)
+    in 1..100 -> java.text.NumberFormat.getPercentInstance().format(value / 100.0)
+    else -> stringResource(R.string.automations_regen_limit_default)
+}
 
 /** Shared registry of vehicle controls used by both Controls and Home screens. */
 val vehicleControls: List<ControlAction> = listOf(
@@ -193,6 +236,30 @@ val vehicleControls: List<ControlAction> = listOf(
         perform = { manager ->
             manager?.let { VehicleControl.sendMirrorDipToggle(it) }
         }
+    ),
+    // Multi-finger tap only: the Controls list has the percentage row instead.
+    // Steps the limit and moves ControlsState.regenLimit with the same rule, so
+    // the percentage row shows the new step.
+    ControlAction(
+        id = REGEN_LIMIT_CYCLE_CONTROL_ID,
+        category = ControlCategory.DRIVING,
+        icon = Icons.Rounded.Bolt,
+        labelRes = { R.string.control_regen_limit_cycle },
+        // The firmware reports the limit, so this state is real.
+        active = { ControlsState.regenLimit <= 100 },
+        gestureValue = 14,
+        perform = { manager ->
+            val sent = ControlsState.regenLimitAvailable &&
+                if (manager != null) VehicleControl.sendRegenLimitCycle(manager) else ControlsState.demoMode
+            if (sent) {
+                ControlsState.regenLimit = VehicleControl.nextRegenLimit(ControlsState.regenLimit)
+            }
+        },
+        showInControls = false,
+        displayLabel = {
+            stringResource(R.string.control_regen_limit_value, regenLimitText(ControlsState.regenLimit))
+        },
+        available = { ControlsState.regenLimitAvailable },
     ),
     // Door unlatch: a momentary latch release per door, like the Tesla app's
     // "Unlatch Door". The firmware refuses it in R/N/D or while moving.
@@ -314,7 +381,7 @@ fun ControlActionButton(
             }
             Spacer(modifier = Modifier.size(12.dp))
             Text(
-                text = stringResource(action.labelRes()),
+                text = action.displayLabel?.invoke() ?: stringResource(action.labelRes()),
                 color = Color.White,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold,

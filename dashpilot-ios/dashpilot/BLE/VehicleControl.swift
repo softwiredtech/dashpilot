@@ -104,6 +104,27 @@ enum VehicleControl {
     // 1=enable, 0=disable. Persisted in NVS by the firmware.
     static let cmdTouchAutoHighBeamEnable = 0x51
 
+    // --- Regen limit ---
+    // Value 0..100 = regen limit in percent (0 = regen off). Any value above
+    // 100 clears the override (car default). Not persisted. The firmware
+    // reports the limit in the CAN stream (status bus 0xDA, id 0x7DA) at each
+    // change and every second. It resets the limit in P, when the drive
+    // inverter goes silent, and on reboot. It only acts in R/N/D.
+    static let cmdRegenLimitSet = 0x54
+    // Steps 0 -> 25 -> 50 -> 75 -> car default. Value ignored.
+    static let cmdRegenLimitCycle = 0x55
+    static let regenLimitDefault = 0xFF
+    /// The steps of `cmdRegenLimitCycle`, in firmware order.
+    static let regenLimitSteps = [0, 25, 50, 75, regenLimitDefault]
+
+    /// The limit that the firmware applies after one cycle command. Same rule
+    /// as cycle_limit() in the firmware: from the car default, go to 0. Else go
+    /// to the first step above the current limit, or to the car default.
+    static func nextRegenLimit(after current: Int) -> Int {
+        if current > 100 { return 0 }
+        return regenLimitSteps.first { (1...100).contains($0) && $0 > current } ?? regenLimitDefault
+    }
+
     /// Bind (or clear, with actionValue 0) an N-finger tap to a control action.
     @discardableResult
     static func sendFingerAction(_ manager: DashKitBleManager, fingers: Int, actionValue: Int) -> Bool {
@@ -189,6 +210,18 @@ enum VehicleControl {
     @discardableResult
     static func sendDoorUnlatch(_ manager: DashKitBleManager, door: Int) -> Bool {
         send(manager, opcode: cmdDoorUnlatch, value: door)
+    }
+
+    /// Set the regen limit in percent, or `regenLimitDefault` for the car default.
+    @discardableResult
+    static func sendRegenLimit(_ manager: DashKitBleManager, percent: Int) -> Bool {
+        send(manager, opcode: cmdRegenLimitSet, value: percent)
+    }
+
+    /// Step the regen limit: 0 -> 25 -> 50 -> 75 -> car default (value ignored).
+    @discardableResult
+    static func sendRegenLimitCycle(_ manager: DashKitBleManager) -> Bool {
+        send(manager, opcode: cmdRegenLimitCycle, value: 0)
     }
 
     @discardableResult

@@ -1,5 +1,23 @@
 package com.softwiredtech.dashpilot.datasource
 
+// DashKit status frames (can_manager.h in the firmware): state the firmware
+// reports in the CAN stream, on a bus id that no CAN interface has.
+internal const val DASHKIT_STATUS_BUS = 0xDA
+// data[0]: 0..100 = regen limit in percent, 0xFF = car default.
+// data[1]: 1 = a limit can be selected, 0 = the drive system is asleep and
+// DashKit refuses a selection. Firmware before 0.3.3-rc6 sends only data[0].
+internal const val DASHKIT_STATUS_REGEN_LIMIT_ID = 0x7DA
+
+internal data class RegenLimitStatus(val limit: Int, val selectable: Boolean)
+
+internal fun parseRegenLimitStatus(data: ByteArray): RegenLimitStatus? {
+    if (data.isEmpty()) return null
+    return RegenLimitStatus(
+        limit = data[0].toInt() and 0xFF,
+        selectable = data.size < 2 || data[1].toInt() != 0,
+    )
+}
+
 // One BLE packet's frames, in the arrays the native decoder takes: frame i is
 // buses[i] / addresses[i], its lengths[i] bytes follow the earlier frames' in data.
 class CanPacket(
@@ -19,7 +37,12 @@ class CanPacket(
 //     [addr         : LE32]
 //     [len          : 1]
 //     [data         : len bytes]
-internal fun parseCanPacket(payload: ByteArray): CanPacket {
+// DashKit status frames (bus DASHKIT_STATUS_BUS) go to onStatus, not into the
+// packet: the decoder only gets car frames.
+internal fun parseCanPacket(
+    payload: ByteArray,
+    onStatus: ((address: Int, data: ByteArray) -> Unit)? = null,
+): CanPacket {
     val count = if (payload.isEmpty()) 0 else payload[0].toInt() and 0xFF
     val buses = IntArray(count)
     val addresses = IntArray(count)
@@ -44,6 +67,11 @@ internal fun parseCanPacket(payload: ByteArray): CanPacket {
         val len = payload[offset].toInt() and 0xFF
         offset += 1
         if (offset + len > payload.size) break
+        if (bus == DASHKIT_STATUS_BUS) {
+            onStatus?.invoke(addr, payload.copyOfRange(offset, offset + len))
+            offset += len
+            continue
+        }
         buses[n] = bus
         addresses[n] = addr
         lengths[n] = len

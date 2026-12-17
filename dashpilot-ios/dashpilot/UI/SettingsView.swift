@@ -9,11 +9,16 @@ private let borderColor = Color(white: 0.2)
 struct SettingsView: View {
     var isRoot = false
 
+    init(isRoot: Bool = false, initialTab: Int = 0) {
+        self.isRoot = isRoot
+        _selectedTab = State(initialValue: initialTab)
+    }
+
     @Environment(\.dismiss) private var dismiss
     @Environment(ConnectionViewModel.self) private var connectionVM
 
     /// 0 = General, 1 = DashKit (mirrors the Android settings tabs).
-    @State private var selectedTab = 0
+    @State private var selectedTab: Int
     @AppStorage(DisplaySettings.keyAutoStartDrive) private var autoStartDrive = false
 
     @AppStorage(DisplaySettings.keyCarModel)                  private var carModelRaw = DisplaySettings.carModel.rawValue

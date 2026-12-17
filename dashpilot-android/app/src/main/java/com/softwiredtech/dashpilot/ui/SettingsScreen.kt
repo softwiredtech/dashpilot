@@ -65,6 +65,7 @@ import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import com.softwiredtech.dashpilot.navigation.SettingsTabRequest
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -233,6 +234,10 @@ fun SettingsScreen(
     )
 
     val selectedTab = androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(SettingsTabRequest.tab) {
+        SettingsTabRequest.tab?.let { selectedTab.intValue = it }
+        SettingsTabRequest.tab = null
+    }
 
     Scaffold(
         topBar = {

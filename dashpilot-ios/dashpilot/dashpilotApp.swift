@@ -200,6 +200,8 @@ struct dashpilotApp: App {
                 .onDisappear { dashboardVisible = false }
         case .settings:
             SettingsView()
+        case .dashKitSettings:
+            SettingsView(initialTab: 1)
         case .themePicker:
             ThemePickerView()
         case .battery:

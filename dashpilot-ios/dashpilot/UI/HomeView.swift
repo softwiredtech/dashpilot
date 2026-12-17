@@ -141,7 +141,7 @@ struct HomeView: View {
         ControlActionButton(
             action: control,
             pinned: true,
-            enabled: connectionVM.bleManager != nil,
+            enabled: connectionVM.bleManager != nil && control.available(),
             onTap: { control.perform(connectionVM.bleManager) },
             onLongPress: {}
         )

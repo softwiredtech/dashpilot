@@ -15,6 +15,8 @@ enum AppRoute: Hashable {
     case dashboardSelection
     case dashboard(type: String, url: String)
     case settings
+    /// Settings, opened on the DashKit tab (firmware updates).
+    case dashKitSettings
     case themePicker
     case battery
     case climate

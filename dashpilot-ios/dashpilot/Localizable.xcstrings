@@ -1203,6 +1203,9 @@
         }
       }
     },
+    "Default" : {
+
+    },
     "Demo" : {
       "localizations" : {
         "de" : {
@@ -1491,6 +1494,9 @@
           }
         }
       }
+    },
+    "Resets when the car shifts to P." : {
+
     },
     "Failed to enable OTA notifications" : {
       "localizations" : {
@@ -2899,6 +2905,12 @@
           }
         }
       }
+    },
+    "Regen limit" : {
+
+    },
+    "Regen Limit (Cycle)" : {
+
     },
     "Remaining" : {
       "localizations" : {

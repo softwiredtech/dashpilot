@@ -73,6 +73,7 @@ import com.softwiredtech.dashpilot.navigation.ControlsRoute
 import com.softwiredtech.dashpilot.navigation.DashboardRoute
 import com.softwiredtech.dashpilot.navigation.OnboardingRoute
 import com.softwiredtech.dashpilot.navigation.SettingsRoute
+import com.softwiredtech.dashpilot.navigation.SettingsTabRequest
 import com.softwiredtech.dashpilot.navigation.SetupRoute
 import com.softwiredtech.dashpilot.navigation.TeslaEnrollRoute
 import com.softwiredtech.dashpilot.navigation.ThemePickerRoute
@@ -80,6 +81,7 @@ import com.softwiredtech.dashpilot.ui.AutomationsScreen
 import com.softwiredtech.dashpilot.ui.BatteryScreen
 import com.softwiredtech.dashpilot.ui.ClimateScreen
 import com.softwiredtech.dashpilot.ui.ControlScreen
+import com.softwiredtech.dashpilot.ui.controls.ControlsState
 import com.softwiredtech.dashpilot.ui.DashboardScreen
 import com.softwiredtech.dashpilot.ui.HomeScreen
 import com.softwiredtech.dashpilot.ui.LOCAL_ASSET_BASE_URL
@@ -204,6 +206,7 @@ class MainActivity : ComponentActivity() {
                 val sportKickdownAutomation by connectionVM.sportKickdownAutomation.collectAsState()
                 val sportKickdownPercent by connectionVM.sportKickdownPercent.collectAsState()
                 val acSwing by connectionVM.acSwing.collectAsState()
+                val regenLimit = ControlsState.regenLimit
                 val fingerActions by connectionVM.fingerActions.collectAsState()
                 val haWebhooks by connectionVM.haWebhooks.collectAsState()
                 val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -238,6 +241,9 @@ class MainActivity : ComponentActivity() {
                 DisposableEffect(dashkitUpdateManager) {
                     onDispose { dashkitUpdateManager?.dispose() }
                 }
+                // Read the firmware version on every connect for feature
+                // checks, not only when DashKit settings open.
+                LaunchedEffect(dashkitUpdateManager) { dashkitUpdateManager?.start() }
 
                 // Phase 4: Tesla status/command channel rides the same bond.
                 val teslaSource = remember(bleManager) { bleManager?.let { TeslaStatusSource(it) } }
@@ -464,6 +470,13 @@ class MainActivity : ComponentActivity() {
                                         connectionVM.updateHaWebhook(context, hookId, label, url)
                                     },
                                     onDeleteHaHook = { connectionVM.deleteHaWebhook(context, it) },
+                                    regenLimit = regenLimit,
+                                    onRegenLimitChange = { connectionVM.updateRegenLimit(it) },
+                                    dashKitConnected = connectionStatus == ConnectionStatus.Connected,
+                                    onUpdateFirmware = {
+                                        SettingsTabRequest.tab = 1
+                                        navController.navigate(SettingsRoute)
+                                    },
                                     onBack = { navController.popBackStack() }
                                 )
                             }
@@ -499,6 +512,13 @@ class MainActivity : ComponentActivity() {
                                     sportKickdownPercent = sportKickdownPercent,
                                     onSportKickdownPercentChange = {
                                         connectionVM.updateSportKickdownPercent(context, it)
+                                    },
+                                    regenLimit = regenLimit,
+                                    onRegenLimitChange = { connectionVM.updateRegenLimit(it) },
+                                    dashKitConnected = connectionStatus == ConnectionStatus.Connected,
+                                    onUpdateFirmware = {
+                                        SettingsTabRequest.tab = 1
+                                        navController.navigate(SettingsRoute)
                                     },
                                     onBack = { navController.popBackStack() }
                                 )

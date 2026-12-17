@@ -108,6 +108,29 @@ object VehicleControl {
     const val DOOR_REAR_LEFT: Int = 2
     const val DOOR_REAR_RIGHT: Int = 3
 
+    // --- Regen limit ---
+    // Value 0..100 = regen limit in percent (0 = regen off). Any value above
+    // 100 clears the override (car default). Not persisted. The firmware
+    // reports the limit in the CAN stream (status bus 0xDA, id 0x7DA) at each
+    // change and every second. It resets the limit in P, when the drive
+    // inverter goes silent, and on reboot. It only acts in R/N/D.
+    const val CMD_REGEN_LIMIT_SET: Int = 0x54
+    // Steps 0 -> 25 -> 50 -> 75 -> car default. Value ignored.
+    const val CMD_REGEN_LIMIT_CYCLE: Int = 0x55
+    const val REGEN_LIMIT_DEFAULT: Int = 0xFF
+    // The steps of CMD_REGEN_LIMIT_CYCLE, in firmware order.
+    val REGEN_LIMIT_STEPS: List<Int> = listOf(0, 25, 50, 75, REGEN_LIMIT_DEFAULT)
+
+    /**
+     * The limit that the firmware applies after one cycle command. Same rule
+     * as cycle_limit() in the firmware: from the car default, go to 0. Else go
+     * to the first step above the current limit, or to the car default.
+     */
+    fun nextRegenLimit(current: Int): Int {
+        if (current > 100) return 0
+        return REGEN_LIMIT_STEPS.firstOrNull { it in 1..100 && it > current } ?: REGEN_LIMIT_DEFAULT
+    }
+
     /** Bind (or clear, with actionValue 0) an N-finger tap to a control action. */
     fun sendFingerAction(manager: DashKitBleManager, fingers: Int, actionValue: Int): Boolean =
         send(manager, CMD_MULTI_FINGER_ACTION, (fingers shl 8) or (actionValue and 0xFF))
@@ -140,6 +163,14 @@ object VehicleControl {
     /** Pop one door latch (firmware refuses it in R/N/D or while moving). */
     fun sendDoorUnlatch(manager: DashKitBleManager, door: Int): Boolean =
         send(manager, CMD_DOOR_UNLATCH, door)
+
+    /** Set the regen limit in percent, or [REGEN_LIMIT_DEFAULT] for the car default. */
+    fun sendRegenLimit(manager: DashKitBleManager, percent: Int): Boolean =
+        send(manager, CMD_REGEN_LIMIT_SET, percent)
+
+    /** Step the regen limit: 0 -> 25 -> 50 -> 75 -> car default (value ignored). */
+    fun sendRegenLimitCycle(manager: DashKitBleManager): Boolean =
+        send(manager, CMD_REGEN_LIMIT_CYCLE, 0)
 
     fun sendAcSwingToggle(manager: DashKitBleManager): Boolean =
         send(manager, CMD_AC_SWING_TOGGLE, 0)

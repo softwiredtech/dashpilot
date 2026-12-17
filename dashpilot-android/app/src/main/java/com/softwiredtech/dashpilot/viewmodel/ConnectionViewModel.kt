@@ -65,6 +65,7 @@ import com.softwiredtech.dashpilot.datamodel.dash.AcSwingSettings
 import com.softwiredtech.dashpilot.datamodel.dash.getAcSwing
 import com.softwiredtech.dashpilot.datamodel.dash.setAcSwing
 import com.softwiredtech.dashpilot.datamodel.dash.setSportKickdownPercent
+import com.softwiredtech.dashpilot.ui.controls.ControlsState
 import com.softwiredtech.dashpilot.ui.controls.controlById
 import com.softwiredtech.dashpilot.api.HomeAssistantWebhooks
 import com.softwiredtech.dashpilot.ui.homeAssistantResultText
@@ -280,6 +281,19 @@ class ConnectionViewModel : ViewModel() {
         if (value.intensity != previous?.intensity) VehicleControl.sendAcSwingIntensity(manager, value.intensity)
     }
 
+    /**
+     * Send a regen limit and show it as selected if the write went out. The
+     * value lives in [ControlsState.regenLimit], which the cycle control also
+     * moves. It is not persisted and never resent: the firmware drops the
+     * limit on its own (in P, on reboot).
+     */
+    fun updateRegenLimit(percent: Int) {
+        if (!ControlsState.regenLimitAvailable) return
+        val manager = _bleManager.value
+        val sent = if (manager != null) VehicleControl.sendRegenLimit(manager, percent) else ControlsState.demoMode
+        if (sent) ControlsState.regenLimit = percent
+    }
+
     private var sportKickdownPercentPush: Job? = null
 
     fun updateSportKickdownPercent(context: Context, value: Int) {
@@ -483,6 +497,7 @@ class ConnectionViewModel : ViewModel() {
         if (userInitiated) userSelectedType = dataSourceType
         lastDataSourceType = dataSourceType
         _activeSourceType.value = dataSourceType
+        ControlsState.demoMode = dataSourceType == DataSourceType.DEMO
         lastServerAddress = manualServerAddress
 
         _connectionStatus.value = ConnectionStatus.Connecting
@@ -512,6 +527,11 @@ class ConnectionViewModel : ViewModel() {
                                 bleStarted = true
                             } else if (!bleStarted) {
                                 return@collect
+                            }
+                            if (st !is ConnectionStatus.Connected) {
+                                ControlsState.regenLimit = VehicleControl.REGEN_LIMIT_DEFAULT
+                                ControlsState.regenLimitSelectable = true
+                                ControlsState.carInGear = false
                             }
                             if (st !is ConnectionStatus.Connected && _connectionStatus.value != st) {
                                 _connectionStatus.value = st
@@ -581,7 +601,18 @@ class ConnectionViewModel : ViewModel() {
             )
 
             launch(Dispatchers.IO) { ds.connect(manualServerAddress) }
+            var lastGear: Float? = null
             messages.collect {
+                // The firmware drops the regen limit when the car shifts into P
+                // (DI_gear 1), so the app shows the car default from then on.
+                if (_dataSource.value === ds && it.gear == 1f && lastGear != 1f) {
+                    ControlsState.regenLimit = VehicleControl.REGEN_LIMIT_DEFAULT
+                }
+                lastGear = it.gear
+                // Other values (0 invalid, 7 not available) keep the last state.
+                if (_dataSource.value === ds && it.gear >= 1f && it.gear <= 4f) {
+                    ControlsState.carInGear = it.gear != 1f
+                }
                 if (_dataSource.value !== ds ||
                     _connectionStatus.value == ConnectionStatus.Connected ||
                     (dataSourceType == DataSourceType.DASHKIT &&
@@ -634,6 +665,8 @@ class ConnectionViewModel : ViewModel() {
                     val acSwing = getAcSwing(context)
                     _acSwing.value = acSwing
                     pushAcSwing(mgr, acSwing)
+                    // The regen limit is not resent on purpose: a stale limit
+                    // must never be applied again automatically.
                 }
             }
         }
@@ -661,6 +694,10 @@ class ConnectionViewModel : ViewModel() {
         _dataSource.value = null
         _bleManager.value?.disconnect()
         _bleManager.value = null
+        ControlsState.regenLimit = VehicleControl.REGEN_LIMIT_DEFAULT
+        ControlsState.regenLimitSelectable = true
+        ControlsState.carInGear = false
+        ControlsState.demoMode = false
         _activeSourceType.value = null
         _dashState.value = null
         _vehicleVin.value = null
