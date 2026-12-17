@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -58,7 +58,9 @@ fun ConnectionStatusBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(40.dp)
+            // A minimum, not a fixed height: with a larger system font the two
+            // lines need more, and a fixed height clipped the status line.
+            .heightIn(min = 40.dp)
             .clickable(enabled = idle, onClick = onConnectDashKit),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
