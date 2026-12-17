@@ -28,6 +28,11 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,11 +62,11 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.TabRowDefaults
-import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
-import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -77,16 +82,25 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material3.Slider
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.core.content.edit
 import com.softwiredtech.dashpilot.datasource.ConnectionStatus
 import com.softwiredtech.dashpilot.datasource.DashKitBleManager
+import com.softwiredtech.dashpilot.api.FirmwareManifest
 import com.softwiredtech.dashpilot.ble.FirmwareUpdateManager
 import com.softwiredtech.dashpilot.ble.OtaState
 import com.softwiredtech.dashpilot.ble.TeslaLinkState
@@ -96,6 +110,7 @@ import com.softwiredtech.dashpilot.ui.tesla.teslaTileSummary
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -124,7 +139,10 @@ import com.softwiredtech.dashpilot.datamodel.dash.DEFAULT_USE_IMPERIAL
 import com.softwiredtech.dashpilot.datamodel.dash.dashboardById
 import com.softwiredtech.dashpilot.datamodel.dash.getSelectedDashboard
 import com.softwiredtech.dashpilot.ui.theme.AccentColor
+import com.softwiredtech.dashpilot.ui.theme.OnAccentColor
+import com.softwiredtech.dashpilot.ui.controls.ControlsState
 import com.softwiredtech.dashpilot.ui.theme.DarkColors
+import com.softwiredtech.dashpilot.ui.theme.OnAccentColor
 
 private data class ToggleSetting(
     @StringRes val labelRes: Int,
@@ -163,7 +181,8 @@ fun SettingsScreen(
     connectionStatus: ConnectionStatus = ConnectionStatus.Disconnected,
     activeSourceType: String? = null,
     onConnect: (serverAddress: String, dataSourceType: String) -> Unit = { _, _ -> },
-    onDisconnect: () -> Unit = {}
+    onDisconnect: () -> Unit = {},
+    onConnectDashKit: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val sharedPrefs = remember { context.getSharedPreferences(DASH_PREFS_NAME, Context.MODE_PRIVATE) }
@@ -241,19 +260,27 @@ fun SettingsScreen(
 
     Scaffold(
         topBar = {
-            if (!isRoot) CenterAlignedTopAppBar(
-                title = {},
+            TopAppBar(
+                title = {
+                    Text(
+                        text = stringResource(R.string.settings_title),
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(R.string.settings_back),
-                            tint = Color.White
-                        )
+                    if (!isRoot) {
+                        IconButton(onClick = onBack) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = stringResource(R.string.settings_back),
+                                tint = Color.White
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = DarkColors.Background
+                    containerColor = DarkColors.Background,
+                    titleContentColor = Color.White
                 )
             )
         },
@@ -264,6 +291,30 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
+            // At the top, under the title, like the segmented control on iOS.
+            PrimaryTabRow(
+                selectedTabIndex = selectedTab.intValue,
+                containerColor = DarkColors.Background,
+                contentColor = Color.White,
+                indicator = {
+                    TabRowDefaults.PrimaryIndicator(
+                        modifier = Modifier.tabIndicatorOffset(selectedTab.intValue, matchContentSize = true),
+                        width = Dp.Unspecified,
+                        color = AccentColor
+                    )
+                }
+            ) {
+                settingsTabs.forEachIndexed { index, titleRes ->
+                    Tab(
+                        selected = selectedTab.intValue == index,
+                        onClick = { selectedTab.intValue = index },
+                        selectedContentColor = AccentColor,
+                        unselectedContentColor = DarkColors.TextMuted,
+                        text = { Text(stringResource(titleRes)) }
+                    )
+                }
+            }
+
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -299,10 +350,21 @@ fun SettingsScreen(
 
             SectionHeader(stringResource(R.string.settings_section_car))
             Spacer(modifier = Modifier.height(8.dp))
-            CarModelSelector(carModel, onCarModelChanged)
+            // Changing the car restarts the DashKit session, which would cut
+            // off a firmware update.
+            val otaInProgress = dashkitUpdateManager?.let { otaInProgress(it) } == true
+            CarModelSelector(carModel, onCarModelChanged, enabled = !otaInProgress)
+            if (otaInProgress) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = stringResource(R.string.settings_car_model_locked_during_update),
+                    color = DarkColors.TextMuted,
+                    fontSize = 13.sp
+                )
+            }
             Spacer(modifier = Modifier.height(16.dp))
 
-            Text(stringResource(R.string.settings_section_display), color = DarkColors.TextMuted, fontSize = 16.sp)
+            SectionHeader(stringResource(R.string.settings_section_display))
             Spacer(modifier = Modifier.height(8.dp))
 
             if (showCarBatteryToggle) {
@@ -343,7 +405,7 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(8.dp))
 
             if (showVisualizerSettings) {
-                Text(stringResource(R.string.settings_section_3d_visualizer), color = DarkColors.TextMuted, fontSize = 16.sp)
+                SectionHeader(stringResource(R.string.settings_section_3d_visualizer))
 
                 Spacer(modifier = Modifier.height(8.dp))
 
@@ -385,7 +447,9 @@ fun SettingsScreen(
                             )
                         }
                     }
+                    val sliderLabel = stringResource(R.string.settings_dark_mode_background_brightness)
                     Slider(
+                        modifier = Modifier.semantics { contentDescription = sliderLabel },
                         value = darkModeBackgroundGrayState.floatValue,
                         onValueChange = { darkModeBackgroundGrayState.floatValue = it },
                         onValueChangeFinished = {
@@ -415,6 +479,8 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(24.dp))
             }
 
+            // The data source (DashKit or Demo) is for everyone, e.g. App Review
+            // without a DashKit; the other developer tools are debug only.
             DeveloperSection(
                 selectedDashboardId = selectedDashboardId.value,
                 onDashboardSelected = { id -> selectedDashboardId.value = id },
@@ -428,30 +494,22 @@ fun SettingsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onReplayOnboarding() }
+                        .clickable(role = Role.Button) { onReplayOnboarding() }
                         .padding(vertical = 12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(text = stringResource(R.string.settings_replay_onboarding), color = Color.White, fontSize = 16.sp)
-                    Text(text = "›", color = DarkColors.TextMuted, fontSize = 20.sp)
+                    Text(text = "›", color = DarkColors.TextMuted, fontSize = 20.sp, modifier = Modifier.clearAndSetSemantics {})
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(text = stringResource(R.string.settings_version), color = Color.White, fontSize = 16.sp)
-                Text(
-                    text = "${packageInfo.versionName} (${packageInfo.longVersionCode})",
-                    color = DarkColors.TextMuted,
-                    fontSize = 16.sp
-                )
-            }
+            InfoRow(
+                label = stringResource(R.string.settings_version),
+                value = "${packageInfo.versionName} (${packageInfo.longVersionCode})"
+            )
             } // end General tab
 
             if (selectedTab.intValue == 1) {
@@ -463,38 +521,13 @@ fun SettingsScreen(
                         teslaResetPending,
                         onRemoveTesla,
                         onEnrollTesla,
+                        onConnectDashKit,
                     )
                 } else {
-                    Text(
-                        text = stringResource(R.string.settings_dashkit_not_connected),
-                        color = DarkColors.TextMuted,
-                        fontSize = 14.sp
-                    )
+                    DashKitConnectPrompt(connectionStatus, onConnectDashKit)
                 }
             }
             } // end scrollable content column
-
-            TabRow(
-                selectedTabIndex = selectedTab.intValue,
-                containerColor = DarkColors.Background,
-                contentColor = Color.White,
-                indicator = { tabPositions ->
-                    TabRowDefaults.SecondaryIndicator(
-                        modifier = Modifier.tabIndicatorOffset(tabPositions[selectedTab.intValue]),
-                        color = AccentColor
-                    )
-                }
-            ) {
-                settingsTabs.forEachIndexed { index, titleRes ->
-                    Tab(
-                        selected = selectedTab.intValue == index,
-                        onClick = { selectedTab.intValue = index },
-                        selectedContentColor = AccentColor,
-                        unselectedContentColor = DarkColors.TextMuted,
-                        text = { Text(stringResource(titleRes)) }
-                    )
-                }
-            }
         }
     }
 }
@@ -561,72 +594,75 @@ private fun DeveloperSection(
         Text(text = stringResource(R.string.data_source), color = Color.White, fontSize = 16.sp)
         DebugDataSourceMenu(connectionStatus, activeSourceType, {}, onConnect, onDisconnect)
     }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { riveLauncher.launch(arrayOf("*/*")) }
-            .padding(vertical = 12.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(text = stringResource(R.string.settings_developer_load_rive), color = Color.White, fontSize = 16.sp)
-        Text(text = "›", color = DarkColors.TextMuted, fontSize = 20.sp)
-    }
-    if (loadedRiveFile && selectedDashboardId == DEV_RIVE_DASHBOARD_ID) {
-        LoadedConfirmation()
-        Spacer(modifier = Modifier.height(8.dp))
-    }
-    Spacer(modifier = Modifier.height(4.dp))
-    Text(text = stringResource(R.string.settings_developer_url_label), color = Color.White, fontSize = 16.sp)
-    Spacer(modifier = Modifier.height(8.dp))
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(
-            value = urlDraft,
-            onValueChange = {
-                urlDraft = it
-                urlInvalid = false
-            },
-            placeholder = { Text("http://192.168.1.10:5173", color = DarkColors.TextSubtle) },
-            singleLine = true,
-            isError = urlInvalid,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-            keyboardActions = KeyboardActions(onGo = { loadUrl() }),
-            shape = RoundedCornerShape(12.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                unfocusedTextColor = Color.White,
-                focusedTextColor = Color.White,
-                unfocusedBorderColor = DarkColors.Border,
-                focusedBorderColor = Color.White,
-                cursorColor = Color.White,
-            ),
-            modifier = Modifier.weight(1f)
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Button(
-            onClick = { loadUrl() },
-            colors = ButtonDefaults.buttonColors(containerColor = AccentColor, contentColor = Color.White)
+    // Developer tools are for debug builds only.
+    if (BuildConfig.DEBUG) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(role = Role.Button) { riveLauncher.launch(arrayOf("*/*")) }
+                .padding(vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(stringResource(R.string.settings_developer_url_load), fontSize = 15.sp)
+            Text(text = stringResource(R.string.settings_developer_load_rive), color = Color.White, fontSize = 16.sp)
+            Text(text = "›", color = DarkColors.TextMuted, fontSize = 20.sp, modifier = Modifier.clearAndSetSemantics {})
         }
-    }
-    if (urlInvalid) {
+        if (loadedRiveFile && selectedDashboardId == DEV_RIVE_DASHBOARD_ID) {
+            LoadedConfirmation()
+            Spacer(modifier = Modifier.height(8.dp))
+        }
         Spacer(modifier = Modifier.height(4.dp))
-        Text(text = stringResource(R.string.settings_developer_url_invalid), color = DarkColors.Error, fontSize = 13.sp)
-    } else if (loadedUrl == urlDraft && selectedDashboardId == DEV_URL_DASHBOARD_ID) {
-        Spacer(modifier = Modifier.height(4.dp))
-        LoadedConfirmation()
-    }
-    if (showUrlHint) {
-        AlertDialog(
-            onDismissRequest = { showUrlHint = false },
-            title = { Text(stringResource(R.string.settings_developer_url_hint_title)) },
-            text = { Text(stringResource(R.string.settings_developer_url_hint_body)) },
-            confirmButton = {
-                TextButton(onClick = { showUrlHint = false }) {
-                    Text(stringResource(R.string.common_ok))
-                }
+        Text(text = stringResource(R.string.settings_developer_url_label), color = Color.White, fontSize = 16.sp)
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = urlDraft,
+                onValueChange = {
+                    urlDraft = it
+                    urlInvalid = false
+                },
+                placeholder = { Text("http://192.168.1.10:5173", color = DarkColors.TextSubtle) },
+                singleLine = true,
+                isError = urlInvalid,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+                keyboardActions = KeyboardActions(onGo = { loadUrl() }),
+                shape = RoundedCornerShape(12.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    unfocusedTextColor = Color.White,
+                    focusedTextColor = Color.White,
+                    unfocusedBorderColor = DarkColors.Border,
+                    focusedBorderColor = Color.White,
+                    cursorColor = Color.White,
+                ),
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Button(
+                onClick = { loadUrl() },
+                colors = ButtonDefaults.buttonColors(containerColor = AccentColor, contentColor = OnAccentColor)
+            ) {
+                Text(stringResource(R.string.settings_developer_url_load), fontSize = 15.sp)
             }
-        )
+        }
+        if (urlInvalid) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(text = stringResource(R.string.settings_developer_url_invalid), color = DarkColors.Error, fontSize = 13.sp)
+        } else if (loadedUrl == urlDraft && selectedDashboardId == DEV_URL_DASHBOARD_ID) {
+            Spacer(modifier = Modifier.height(4.dp))
+            LoadedConfirmation()
+        }
+        if (showUrlHint) {
+            AlertDialog(
+                onDismissRequest = { showUrlHint = false },
+                title = { Text(stringResource(R.string.settings_developer_url_hint_title)) },
+                text = { Text(stringResource(R.string.settings_developer_url_hint_body)) },
+                confirmButton = {
+                    TextButton(onClick = { showUrlHint = false }) {
+                        Text(stringResource(R.string.common_ok))
+                    }
+                }
+            )
+        }
     }
     Spacer(modifier = Modifier.height(24.dp))
 }
@@ -641,17 +677,33 @@ private fun SectionHeader(title: String) {
     Text(
         text = title,
         color = DarkColors.TextMuted,
-        fontSize = 16.sp
+        fontSize = 16.sp,
+        modifier = Modifier.semantics { heading() }
     )
 }
 
 @Composable
-private fun CarModelSelector(selected: CarModel, onSelected: (CarModel) -> Unit) {
+private fun otaInProgress(updateManager: FirmwareUpdateManager): Boolean {
+    val otaState by updateManager.otaState.collectAsState()
+    val downloadProgress by updateManager.downloadProgress.collectAsState()
+    return downloadProgress != null ||
+        otaState is OtaState.Connecting ||
+        otaState is OtaState.Uploading ||
+        otaState is OtaState.Rebooting
+}
+
+@Composable
+private fun CarModelSelector(selected: CarModel, onSelected: (CarModel) -> Unit, enabled: Boolean = true) {
     val options = listOf(
         Triple(CarModel.TESLA_LEGACY, R.string.settings_car_model_legacy, R.string.settings_car_model_legacy_years),
         Triple(CarModel.TESLA_JUNIPER, R.string.settings_car_model_juniper, R.string.settings_car_model_juniper_years),
     )
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(
+        modifier = Modifier
+            .alpha(if (enabled) 1f else 0.5f)
+            .selectableGroup(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
         options.forEach { (model, nameRes, yearsRes) ->
             val isSelected = model == selected
             Row(
@@ -660,7 +712,12 @@ private fun CarModelSelector(selected: CarModel, onSelected: (CarModel) -> Unit)
                     .clip(RoundedCornerShape(12.dp))
                     .background(DarkColors.Surface)
                     .border(1.dp, if (isSelected) AccentColor else Color.Transparent, RoundedCornerShape(12.dp))
-                    .clickable { onSelected(model) }
+                    .selectable(
+                        selected = isSelected,
+                        enabled = enabled,
+                        role = Role.RadioButton,
+                        onClick = { onSelected(model) }
+                    )
                     .padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -668,9 +725,12 @@ private fun CarModelSelector(selected: CarModel, onSelected: (CarModel) -> Unit)
                     Text(text = stringResource(nameRes), color = Color.White, fontSize = 16.sp)
                     Text(text = stringResource(yearsRes), color = DarkColors.TextMuted, fontSize = 13.sp)
                 }
+                // The whole card is the radio button; this one only shows the state.
                 RadioButton(
                     selected = isSelected,
-                    onClick = { onSelected(model) },
+                    onClick = null,
+                    modifier = Modifier.minimumInteractiveComponentSize(),
+                    enabled = enabled,
                     colors = RadioButtonDefaults.colors(
                         selectedColor = AccentColor,
                         unselectedColor = DarkColors.TextMuted
@@ -681,26 +741,29 @@ private fun CarModelSelector(selected: CarModel, onSelected: (CarModel) -> Unit)
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RenderQualitySelector(selected: Int, onSelected: (Int) -> Unit) {
     val options = listOf(1 to stringResource(R.string.settings_render_low), 2 to stringResource(R.string.settings_render_med), 3 to stringResource(R.string.settings_render_high))
-    Row(
+    // The options move under the title when both don't fit on one line (large text).
+    FlowRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
             text = stringResource(R.string.settings_render_quality_title),
             color = Color.White,
             fontSize = 16.sp,
             modifier = Modifier
-                .weight(1f)
+                .align(Alignment.CenterVertically)
                 .padding(end = 12.dp)
         )
         Row(
             modifier = Modifier
                 .clip(RoundedCornerShape(8.dp))
                 .background(DarkColors.Border)
+                .selectableGroup()
         ) {
             options.forEach { (value, label) ->
                 val isSelected = value == selected
@@ -708,13 +771,17 @@ private fun RenderQualitySelector(selected: Int, onSelected: (Int) -> Unit) {
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .background(if (isSelected) AccentColor else Color.Transparent)
-                        .clickable { onSelected(value) }
+                        .selectable(
+                            selected = isSelected,
+                            role = Role.RadioButton,
+                            onClick = { onSelected(value) }
+                        )
                         .padding(horizontal = 14.dp, vertical = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = label,
-                        color = if (isSelected) Color.White else DarkColors.TextMuted,
+                        color = if (isSelected) OnAccentColor else DarkColors.TextSecondary,
                         fontSize = 13.sp,
                         maxLines = 1
                     )
@@ -730,6 +797,7 @@ private fun PairNewDeviceSection(bleManager: DashKitBleManager) {
     val connectionState by bleManager.connectionState.collectAsState()
     val connected = connectionState == ConnectionStatus.Connected
     val showDialog = remember { mutableStateOf(false) }
+    val windowRemainingMs = pairingWindowRemainingMs(bleManager)
 
     Column(modifier = Modifier.fillMaxWidth()) {
         SectionHeader(stringResource(R.string.settings_section_pairing))
@@ -741,7 +809,7 @@ private fun PairNewDeviceSection(bleManager: DashKitBleManager) {
             modifier = Modifier.fillMaxWidth(),
             colors = ButtonDefaults.buttonColors(
                 containerColor = AccentColor,
-                contentColor = Color.White,
+                contentColor = OnAccentColor,
                 disabledContainerColor = DarkColors.Border,
                 disabledContentColor = DarkColors.TextMuted
             )
@@ -756,7 +824,20 @@ private fun PairNewDeviceSection(bleManager: DashKitBleManager) {
             fontSize = 12.sp
         )
 
-        if (!connected) {
+        // DashKit drops this phone for the pairing window, so the note stays
+        // up for the whole window instead of the connection state's lifetime.
+        if (windowRemainingMs != null) {
+            val seconds = ((windowRemainingMs + 999) / 1000).toInt()
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = stringResource(
+                    R.string.settings_pair_opened_countdown,
+                    "%d:%02d".format(seconds / 60, seconds % 60)
+                ),
+                color = DarkColors.TextMuted,
+                fontSize = 13.sp
+            )
+        } else if (!connected) {
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = stringResource(R.string.settings_pair_not_connected),
@@ -774,13 +855,14 @@ private fun PairNewDeviceSection(bleManager: DashKitBleManager) {
             confirmButton = {
                 TextButton(onClick = {
                     showDialog.value = false
-                    val ok = VehicleControl.sendEnterPairing(bleManager)
-                    val msg = if (ok) {
-                        context.getString(R.string.settings_pair_opened)
-                    } else {
-                        context.getString(R.string.settings_pair_not_connected)
+                    // On success the countdown above takes over.
+                    if (!VehicleControl.sendEnterPairing(bleManager)) {
+                        android.widget.Toast.makeText(
+                            context,
+                            context.getString(R.string.settings_pair_not_connected),
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
                     }
-                    android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
                 }) {
                     Text(stringResource(R.string.settings_pair_dialog_confirm))
                 }
@@ -794,6 +876,25 @@ private fun PairNewDeviceSection(bleManager: DashKitBleManager) {
     }
 }
 
+/** Time left in the pairing window this phone opened, ticking each second;
+ * null when no window is open. */
+@Composable
+private fun pairingWindowRemainingMs(bleManager: DashKitBleManager): Long? {
+    val endsAt by bleManager.pairingWindowEndsAtMs.collectAsState()
+    val remaining = remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(endsAt) {
+        val end = endsAt ?: return@LaunchedEffect
+        while (true) {
+            val left = end - android.os.SystemClock.elapsedRealtime()
+            if (left <= 0) break
+            remaining.value = left
+            delay(1_000)
+        }
+        remaining.value = null
+    }
+    return remaining.value
+}
+
 @Composable
 private fun DashKitSettingsContent(
     bleManager: DashKitBleManager,
@@ -802,9 +903,11 @@ private fun DashKitSettingsContent(
     teslaResetPending: StateFlow<Boolean>?,
     onRemoveTesla: () -> Boolean,
     onEnrollTesla: () -> Unit,
+    onConnectDashKit: () -> Unit,
 ) {
     val connectionState by bleManager.connectionState.collectAsState()
     val connected = connectionState == ConnectionStatus.Connected
+    val pairingWindowOpen = pairingWindowRemainingMs(bleManager) != null
 
     // On connect, read the installed version and check the server for updates.
     LaunchedEffect(connectionState) {
@@ -814,7 +917,23 @@ private fun DashKitSettingsContent(
         }
     }
 
-    FirmwareInfoSection(updateManager, connected)
+    FirmwareInfoSection(updateManager, connectionState)
+    if (connectionState is ConnectionStatus.Error || connectionState == ConnectionStatus.Disconnected) {
+        val error = connectionState as? ConnectionStatus.Error
+        if (error != null) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(error.message, color = DarkColors.Error, fontSize = 13.sp)
+            BluetoothIssueAction(error, onBluetoothEnabled = onConnectDashKit)
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        // Reconnecting takes DashKit's only connection slot, which belongs to
+        // the new phone while the pairing window is open.
+        AccentButton(
+            label = stringResource(R.string.settings_dashkit_connect),
+            enabled = !pairingWindowOpen,
+            onClick = onConnectDashKit
+        )
+    }
     Spacer(modifier = Modifier.height(24.dp))
 
     FirmwareUpdateSection(updateManager, connected)
@@ -836,7 +955,7 @@ private fun DashKitSettingsContent(
 }
 
 @Composable
-private fun FirmwareInfoSection(updateManager: FirmwareUpdateManager, connected: Boolean) {
+private fun FirmwareInfoSection(updateManager: FirmwareUpdateManager, connectionState: ConnectionStatus) {
     val installedVersion by updateManager.installedVersion.collectAsState()
     val localFirmware by updateManager.localFirmware.collectAsState()
 
@@ -845,8 +964,11 @@ private fun FirmwareInfoSection(updateManager: FirmwareUpdateManager, connected:
     InfoRow(
         label = stringResource(R.string.settings_firmware_info_status),
         value = stringResource(
-            if (connected) R.string.settings_firmware_info_connected
-            else R.string.settings_firmware_info_disconnected
+            when (connectionState) {
+                ConnectionStatus.Connected -> R.string.settings_firmware_info_connected
+                ConnectionStatus.Connecting -> R.string.settings_firmware_info_connecting
+                else -> R.string.settings_firmware_info_disconnected
+            }
         )
     )
     Spacer(modifier = Modifier.height(8.dp))
@@ -858,14 +980,18 @@ private fun FirmwareInfoSection(updateManager: FirmwareUpdateManager, connected:
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun InfoRow(label: String, value: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+    // The value moves under the label when both don't fit on one line (large
+    // text). TalkBack reads one item: "Firmware version, 0.3.3".
+    FlowRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) {},
+        horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(text = label, color = Color.White, fontSize = 16.sp)
+        Text(text = label, color = Color.White, fontSize = 16.sp, modifier = Modifier.padding(end = 12.dp))
         Text(text = value, color = DarkColors.TextMuted, fontSize = 16.sp)
     }
 }
@@ -884,7 +1010,7 @@ private fun DashKitMaintenanceSection(bleManager: DashKitBleManager, connected: 
         modifier = Modifier.fillMaxWidth(),
         colors = ButtonDefaults.buttonColors(
             containerColor = AccentColor,
-            contentColor = Color.White,
+            contentColor = OnAccentColor,
             disabledContainerColor = DarkColors.Border,
             disabledContentColor = DarkColors.TextMuted
         )
@@ -959,7 +1085,7 @@ private fun TeslaKeySection(
         modifier = Modifier.fillMaxWidth(),
         colors = ButtonDefaults.buttonColors(
             containerColor = if (hasKey) DarkColors.SurfaceSelected else AccentColor,
-            contentColor = Color.White,
+            contentColor = if (hasKey) Color.White else OnAccentColor,
             disabledContainerColor = DarkColors.Border,
             disabledContentColor = DarkColors.TextMuted
         )
@@ -1024,12 +1150,14 @@ private fun FirmwareUpdateSection(updateManager: FirmwareUpdateManager, connecte
     val checkState by updateManager.check.collectAsState()
     val downloadProgress by updateManager.downloadProgress.collectAsState()
     val localFirmware by updateManager.localFirmware.collectAsState()
+    // Updating while driving is unsafe (DashKit restarts at the end), so
+    // installs wait for Park.
+    val carInGear = ControlsState.carInGear
+    val confirmInstall = remember { mutableStateOf<FirmwareManifest?>(null) }
+    val showCancelDialog = remember { mutableStateOf(false) }
+    val onCancelUpdate = { showCancelDialog.value = true }
 
-    Text(
-        text = stringResource(R.string.settings_section_firmware),
-        color = DarkColors.TextMuted,
-        fontSize = 16.sp
-    )
+    SectionHeader(stringResource(R.string.settings_section_firmware))
     Spacer(modifier = Modifier.height(8.dp))
 
     // While an upload is in progress (or just finished), show only OTA status.
@@ -1057,8 +1185,12 @@ private fun FirmwareUpdateSection(updateManager: FirmwareUpdateManager, connecte
                 color = AccentColor,
                 trackColor = DarkColors.Border
             )
+            Spacer(modifier = Modifier.height(8.dp))
+            CancelUpdateButton(onCancelUpdate)
         }
-        uploadActive -> OtaStatus(otaState, onRetry = {
+        // Try Again goes back to the update check, which offers the install
+        // again (or reports the new version if the update did land).
+        uploadActive -> OtaStatus(otaState, onCancel = onCancelUpdate, onRetry = {
             updateManager.cancel()
             scope.launch { updateManager.checkForUpdate() }
         })
@@ -1086,18 +1218,14 @@ private fun FirmwareUpdateSection(updateManager: FirmwareUpdateManager, connecte
                         Text(notes, color = DarkColors.ContentDisabled, fontSize = 13.sp)
                     }
                     Spacer(modifier = Modifier.height(8.dp))
-                    Button(
-                        onClick = { scope.launch { updateManager.install(check.manifest) } },
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = AccentColor)
-                    ) {
-                        Text(
-                            stringResource(
-                                if (localFirmware) R.string.settings_firmware_install_published
-                                else R.string.settings_firmware_install
-                            )
-                        )
-                    }
+                    AccentButton(
+                        label = stringResource(
+                            if (localFirmware) R.string.settings_firmware_install_published
+                            else R.string.settings_firmware_install
+                        ),
+                        enabled = !carInGear,
+                        onClick = { confirmInstall.value = check.manifest }
+                    )
                 }
                 is FirmwareUpdateManager.Check.UpToDate -> {
                     Text(
@@ -1107,10 +1235,12 @@ private fun FirmwareUpdateSection(updateManager: FirmwareUpdateManager, connecte
                     )
                 }
                 is FirmwareUpdateManager.Check.Error -> {
-                    Text(
-                        stringResource(R.string.settings_firmware_error, check.message),
-                        color = DarkColors.Error,
-                        fontSize = 14.sp
+                    Text(check.message, color = DarkColors.Error, fontSize = 14.sp)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    AccentButton(
+                        label = stringResource(R.string.settings_firmware_try_again),
+                        enabled = connected,
+                        onClick = { scope.launch { updateManager.checkForUpdate() } }
                     )
                 }
                 FirmwareUpdateManager.Check.Idle -> {}
@@ -1124,9 +1254,117 @@ private fun FirmwareUpdateSection(updateManager: FirmwareUpdateManager, connecte
                 )
             }
             Spacer(modifier = Modifier.height(8.dp))
-            LocalFirmwareInstall(updateManager, connected && checkState !is FirmwareUpdateManager.Check.Checking)
+            LocalFirmwareInstall(
+                updateManager,
+                connected && checkState !is FirmwareUpdateManager.Check.Checking && !carInGear
+            )
+            if (connected && carInGear) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    stringResource(R.string.settings_firmware_shift_to_park),
+                    color = DarkColors.TextMuted,
+                    fontSize = 13.sp
+                )
+            }
         }
     }
+
+    confirmInstall.value?.let { manifest ->
+        AlertDialog(
+            onDismissRequest = { confirmInstall.value = null },
+            title = { Text(stringResource(R.string.settings_firmware_install_dialog_title, manifest.version)) },
+            text = { Text(stringResource(R.string.settings_firmware_install_dialog_body)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmInstall.value = null
+                    if (!ControlsState.carInGear) updateManager.install(manifest)
+                }) {
+                    Text(stringResource(R.string.settings_firmware_install_dialog_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmInstall.value = null }) {
+                    Text(stringResource(R.string.settings_firmware_install_dialog_cancel))
+                }
+            }
+        )
+    }
+
+    if (showCancelDialog.value) {
+        AlertDialog(
+            onDismissRequest = { showCancelDialog.value = false },
+            title = { Text(stringResource(R.string.settings_firmware_cancel_dialog_title)) },
+            text = { Text(stringResource(R.string.settings_firmware_cancel_dialog_body)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showCancelDialog.value = false
+                    updateManager.cancel()
+                }) {
+                    Text(stringResource(R.string.settings_firmware_cancel_dialog_confirm), color = DarkColors.Error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCancelDialog.value = false }) {
+                    Text(stringResource(R.string.settings_firmware_cancel_dialog_dismiss))
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun CancelUpdateButton(onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = DarkColors.SurfaceSelected,
+            contentColor = Color.White
+        )
+    ) {
+        Text(stringResource(R.string.settings_firmware_cancel), fontSize = 16.sp)
+    }
+}
+
+@Composable
+private fun AccentButton(label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth(),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = AccentColor,
+            contentColor = OnAccentColor,
+            disabledContainerColor = DarkColors.Border,
+            disabledContentColor = DarkColors.TextMuted
+        )
+    ) {
+        Text(label, fontSize = 16.sp)
+    }
+}
+
+/** DashKit tab content while no DashKit session exists: offers to connect. */
+@Composable
+private fun DashKitConnectPrompt(connectionStatus: ConnectionStatus, onConnect: () -> Unit) {
+    val canConnect = connectionStatus is ConnectionStatus.Disconnected ||
+        connectionStatus is ConnectionStatus.Error
+    Text(
+        text = stringResource(R.string.settings_dashkit_not_connected),
+        color = DarkColors.TextMuted,
+        fontSize = 14.sp
+    )
+    // A permission error happens before any DashKit session exists.
+    if (connectionStatus is ConnectionStatus.Error) {
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(connectionStatus.message, color = DarkColors.Error, fontSize = 13.sp)
+        BluetoothIssueAction(connectionStatus, onBluetoothEnabled = onConnect)
+    }
+    Spacer(modifier = Modifier.height(12.dp))
+    AccentButton(
+        label = stringResource(R.string.settings_dashkit_connect),
+        enabled = canConnect,
+        onClick = onConnect
+    )
 }
 
 private class PickedFirmware(val name: String, val bytes: ByteArray)
@@ -1210,7 +1448,7 @@ private fun readFirmware(context: Context, uri: Uri): PickedFirmware? = try {
 }
 
 @Composable
-private fun OtaStatus(otaState: OtaState, onRetry: () -> Unit) {
+private fun OtaStatus(otaState: OtaState, onCancel: () -> Unit, onRetry: () -> Unit) {
     when (val state = otaState) {
         is OtaState.Idle -> {}
         is OtaState.Connecting -> {
@@ -1219,6 +1457,8 @@ private fun OtaStatus(otaState: OtaState, onRetry: () -> Unit) {
                 color = DarkColors.ContentDisabled,
                 fontSize = 14.sp
             )
+            Spacer(modifier = Modifier.height(8.dp))
+            CancelUpdateButton(onCancel)
         }
         is OtaState.Uploading -> {
             val percent = (state.progress * 100).toInt()
@@ -1237,6 +1477,14 @@ private fun OtaStatus(otaState: OtaState, onRetry: () -> Unit) {
                 color = AccentColor,
                 trackColor = DarkColors.Border
             )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                stringResource(R.string.settings_firmware_keep_open),
+                color = DarkColors.TextMuted,
+                fontSize = 13.sp
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            CancelUpdateButton(onCancel)
         }
         is OtaState.Rebooting -> {
             Text(
@@ -1246,38 +1494,34 @@ private fun OtaStatus(otaState: OtaState, onRetry: () -> Unit) {
             )
         }
         is OtaState.Error -> {
-            Text(
-                stringResource(R.string.settings_firmware_error, state.message),
-                color = DarkColors.Error,
-                fontSize = 14.sp
-            )
+            Text(state.message, color = DarkColors.Error, fontSize = 14.sp)
             Spacer(modifier = Modifier.height(8.dp))
-            Button(
-                onClick = onRetry,
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = AccentColor)
-            ) {
-                Text(stringResource(R.string.settings_firmware_update))
-            }
+            AccentButton(label = stringResource(R.string.settings_firmware_try_again), onClick = onRetry)
         }
     }
 }
 
 @Composable
 private fun SettingsToggle(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    // The whole row is the switch, so TalkBack reads its label with it.
     Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = label,
             color = Color.White,
-            fontSize = 16.sp
+            fontSize = 16.sp,
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 12.dp)
         )
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
+            onCheckedChange = null,
+            modifier = Modifier.minimumInteractiveComponentSize(),
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Color.White,
                 checkedTrackColor = AccentColor,

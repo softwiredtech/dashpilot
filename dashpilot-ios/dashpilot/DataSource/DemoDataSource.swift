@@ -153,6 +153,7 @@ final class DemoDataSource: IDataSource {
         s.powerLevel = max(-1, min(kw / (kw >= 0 ? s.maxDischargePower : s.maxRegenPower), 1)) * 100
         s.packTMin = 22
         s.packTMax = 28
+        s.packTempAvailable = true
         s.acTemp = 22
         s.acTempRight = 21
         s.hvacFanLevel = 11

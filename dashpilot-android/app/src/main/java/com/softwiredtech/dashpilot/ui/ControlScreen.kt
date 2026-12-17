@@ -25,6 +25,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -52,9 +53,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.softwiredtech.dashpilot.BuildConfig
 import com.softwiredtech.dashpilot.datasource.DashKitBleManager
+import com.softwiredtech.dashpilot.ui.controls.CommandErrorBanner
 import com.softwiredtech.dashpilot.ui.controls.ControlActionButton
 import com.softwiredtech.dashpilot.ui.controls.vehicleControls
 import com.softwiredtech.dashpilot.ui.theme.DarkColors
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.softwiredtech.dashpilot.R
 import com.softwiredtech.dashpilot.api.HomeAssistantWebhooks
@@ -97,10 +100,11 @@ fun ControlScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 24.dp)
         ) {
-            if (!isRoot) {
-                ScreenHeader(onBack = onBack)
-                Spacer(modifier = Modifier.height(16.dp))
-            }
+            ScreenHeader(
+                title = stringResource(R.string.navigation_commands),
+                onBack = if (isRoot) null else onBack
+            )
+            Spacer(modifier = Modifier.height(16.dp))
             SegmentedSelector(
                 options = listOf(
                     stringResource(R.string.controls_tab_controls),
@@ -147,6 +151,12 @@ fun ControlScreen(
                 )
             }
         }
+        CommandErrorBanner(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .systemBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 12.dp)
+        )
     }
 }
 
@@ -198,7 +208,10 @@ private fun ControlsTab(
                             fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                         // The regen limit row also counts as an item in Driving.
                         val itemCount = actions.size + if (category == ControlCategory.DRIVING) 1 else 0
-                        Text(itemCount.toString(), color = DarkColors.TextMuted, fontSize = 13.sp)
+                        // Read as "4 controls", not a bare number.
+                        val countDescription = pluralStringResource(R.plurals.commands_category_count, itemCount, itemCount)
+                        Text(itemCount.toString(), color = DarkColors.TextMuted, fontSize = 13.sp,
+                            modifier = Modifier.semantics { contentDescription = countDescription })
                         Icon(Icons.Rounded.ExpandMore, contentDescription = null, tint = DarkColors.TextMuted,
                             modifier = Modifier.size(24.dp).rotate(rotation))
                     }
@@ -260,7 +273,7 @@ private fun ControlsTab(
         Spacer(modifier = Modifier.height(20.dp))
         Text(
             text = stringResource(R.string.controls_pin_tip),
-            color = DarkColors.TextSubtle,
+            color = DarkColors.TextMuted,
             fontSize = 12.sp,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth()

@@ -2,12 +2,13 @@ import SwiftUI
 
 struct BatteryView: View {
 
-    @Environment(\.dismiss) private var dismiss
     @Environment(ConnectionViewModel.self) private var connectionVM
 
     @State private var dash: DashState?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var car: CarState? { dash?.carState }
+    private var imperial: Bool { dash?.displaySettings.useImperial ?? false }
 
     var body: some View {
         ZStack {
@@ -16,20 +17,22 @@ struct BatteryView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    ScreenHeader { dismiss() }
-
-                    Spacer().frame(height: 24)
+                    if connectionVM.connectionStatus != .connected {
+                        ConnectionStatusNote(message: "Connect to DashKit to see live data.")
+                        Spacer().frame(height: 16)
+                    }
 
                     socCard
                     if let preheat = controlById("battery_preheat") {
                         Spacer().frame(height: 28)
                         Text("Preheat")
                             .foregroundColor(.dashTextMuted)
-                            .font(.system(size: 13, weight: .semibold))
+                            .dashFont(13, weight: .semibold)
+                            .accessibilityAddTraits(.isHeader)
                         Spacer().frame(height: 8)
                         ControlActionButton(
                             action: preheat,
-                            enabled: connectionVM.bleManager != nil,
+                            enabled: connectionVM.bleManager != nil && connectionVM.connectionStatus == .connected,
                             onTap: { preheat.perform(connectionVM.bleManager) },
                             onLongPress: {}
                         )
@@ -67,7 +70,8 @@ struct BatteryView: View {
                 .padding(DashMetrics.screenPadding)
             }
         }
-        .navigationBarHidden(true)
+        .navigationTitle("Battery")
+        .navigationBarTitleDisplayMode(.inline)
         .task {
             for await state in connectionVM.dashStateStream() {
                 dash = state
@@ -87,13 +91,18 @@ struct BatteryView: View {
             HStack(alignment: .top) {
                 Text(socText)
                     .foregroundColor(.white)
-                    .font(.system(size: 44, weight: .bold))
+                    .dashFont(44, weight: .bold)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                    .accessibilityLabel(socText == "—" ? Text("No data") : Text(verbatim: socText))
                 Spacer()
                 IconChip(
                     systemName: "battery.100.bolt",
                     tint: .dashAccent,
                     background: Color.dashAccent.opacity(0.14)
                 )
+                .accessibilityHidden(true)
             }
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
@@ -105,10 +114,12 @@ struct BatteryView: View {
                 }
             }
             .frame(height: 8)
+            .accessibilityHidden(true)
             Text("State of charge")
                 .foregroundColor(.dashTextMuted)
-                .font(.system(size: 13))
+                .dashFont(13)
         }
+        .accessibilityElement(children: .combine)
         .padding(16)
         .background(Color.dashSurface)
         .clipShape(RoundedRectangle(cornerRadius: DashMetrics.corner))
@@ -116,24 +127,37 @@ struct BatteryView: View {
 
     // MARK: - Sections
 
+    private var rowLayout: AnyLayout {
+        dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout())
+    }
+
     private func section(_ title: LocalizedStringKey, rows: [(LocalizedStringKey, String)]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
                 .foregroundColor(.dashTextMuted)
-                .font(.system(size: 13, weight: .semibold))
+                .dashFont(13, weight: .semibold)
+                .accessibilityAddTraits(.isHeader)
             VStack(spacing: 0) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
-                    HStack {
+                    // Value under its label with accessibility text sizes.
+                    rowLayout {
                         Text(row.0)
                             .foregroundColor(.dashTextMuted)
-                            .font(.system(size: 15))
-                        Spacer()
+                            .dashFont(15)
+                        if !dynamicTypeSize.isAccessibilitySize {
+                            Spacer()
+                        }
                         Text(row.1)
                             .foregroundColor(.white)
-                            .font(.system(size: 16, weight: .semibold))
+                            .dashFont(16, weight: .semibold)
+                            .accessibilityLabel(row.1 == "—" ? Text("No data") : Text(verbatim: row.1))
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 14)
+                    .accessibilityElement(children: .combine)
                     if index < rows.count - 1 {
                         Divider()
                             .background(Color.dashBorder)
@@ -158,46 +182,53 @@ struct BatteryView: View {
     private var socText: String {
         guard let car, car.fullPackEnergy > 0, car.nominalEnergyRemaining > 0,
               car.fullPackEnergy - car.energyBuffer > 0 else { return "—" }
-        return "\(Int((socFraction * 100).rounded()))%"
+        return DashFormat.percent(socFraction)
     }
 
     private func energyText(_ value: Float?) -> String {
         guard let value, value > 0 else { return "—" }
-        return String(format: "%.1f kWh", value)
+        return DashFormat.energy(value)
     }
 
     private var usableEnergyText: String {
         guard let car, car.nominalEnergyRemaining > 0 else { return "—" }
-        return String(format: "%.1f kWh", max(car.nominalEnergyRemaining - car.energyBuffer, 0))
+        return DashFormat.energy(max(car.nominalEnergyRemaining - car.energyBuffer, 0))
     }
 
     private var bufferText: String {
         guard let car, car.fullPackEnergy > 0 else { return "—" }
-        return String(format: "%.1f kWh", car.energyBuffer)
+        return DashFormat.energy(car.energyBuffer)
     }
 
     private func kilowattText(_ value: Float?) -> String {
         guard let value, value > 0 else { return "—" }
-        return String(format: "%.0f kW", value)
+        return DashFormat.power(value, fractionDigits: 0)
     }
 
+    /// Pack power is positive while the pack discharges (driving) and negative
+    /// while it takes energy in (charging or regen), so say which instead of a sign.
     private var powerText: String {
         guard let car, car.packVoltage > 0 else { return "—" }
-        return String(format: "%.1f kW", car.packVoltage * car.packCurrent / 1000)
+        let kilowatts = car.packVoltage * car.packCurrent / 1000
+        let amount = DashFormat.power(abs(kilowatts))
+        if abs(kilowatts) < 0.05 { return amount }
+        return kilowatts < 0
+            ? String(localized: "Charging \(amount)")
+            : String(localized: "Discharging \(amount)")
     }
 
     private var voltageText: String {
         guard let car, car.packVoltage > 0 else { return "—" }
-        return String(format: "%.1f V", car.packVoltage)
+        return DashFormat.voltage(car.packVoltage)
     }
 
     private var currentText: String {
         guard let car, car.packVoltage > 0 else { return "—" }
-        return String(format: "%.1f A", car.packCurrent)
+        return DashFormat.current(car.packCurrent)
     }
 
     private func tempText(_ value: Float?) -> String {
-        guard let value, value != 0 else { return "—" }
-        return "\(Int(value.rounded()))°"
+        guard let value, car?.packTempAvailable == true else { return "—" }
+        return DashFormat.temperature(value, imperial: imperial)
     }
 }

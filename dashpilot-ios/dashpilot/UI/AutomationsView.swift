@@ -8,7 +8,6 @@ private let sportKickdownPercentOptions = Array(stride(from: 10, through: 95, by
 
 struct AutomationsView: View {
     var isRoot = false
-    @Environment(\.dismiss) private var dismiss
     @Environment(ConnectionViewModel.self) private var connectionVM
 
     @AppStorage("wiper_off_automation") private var wiperOff: Bool = false
@@ -30,11 +29,6 @@ struct AutomationsView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    if !isRoot {
-                        ScreenHeader { dismiss() }
-                        Spacer().frame(height: 24)
-                    }
-
                     SectionLabel("Wipers")
                     Spacer().frame(height: 8)
                     AutomationRow(
@@ -119,7 +113,8 @@ struct AutomationsView: View {
                 percentWheelExpanded = false
             }
         }
-        .navigationBarHidden(true)
+        .navigationTitle("Automations")
+        .toolbarTitleDisplayMode(isRoot ? .inlineLarge : .inline)
         .onChange(of: wiperOff) { _, newValue in
             if let manager = connectionVM.bleManager {
                 VehicleControl.sendWiperOff(manager, enabled: newValue)
@@ -186,8 +181,9 @@ struct SectionLabel: View {
     var body: some View {
         Text(text)
             .foregroundColor(.dashTextMuted)
-            .font(.system(size: 13, weight: .semibold))
+            .dashFont(13, weight: .semibold)
             .padding(.leading, 4)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -214,6 +210,12 @@ struct AutomationRow<Footer: View>: View {
 
     private var checked: Bool { isOn?.wrappedValue ?? false }
 
+    /// The subtitle, as the switch's hint. Without a switch it is read with the title.
+    private var switchHint: Text {
+        guard isOn != nil, let subtitle else { return Text(verbatim: "") }
+        return Text(subtitle)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
@@ -222,21 +224,25 @@ struct AutomationRow<Footer: View>: View {
                     tint: checked ? .dashAccent : .white,
                     background: checked ? Color.dashAccent.opacity(0.16) : Color.white.opacity(0.08)
                 )
+                .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
                         .foregroundColor(.white)
-                        .font(.system(size: 16, weight: .semibold))
+                        .dashFont(16, weight: .semibold)
                     if let subtitle {
                         Text(subtitle)
                             .foregroundColor(.dashTextMuted)
-                            .font(.system(size: 13))
+                            .dashFont(13)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                // With a switch, the switch carries the title and VoiceOver
+                // reads the subtitle as its hint.
+                .accessibilityHidden(isOn != nil)
 
                 if let isOn {
-                    Toggle("", isOn: isOn)
+                    Toggle(title, isOn: isOn)
                         .labelsHidden()
                         .tint(.dashAccent)
                 }
@@ -245,6 +251,10 @@ struct AutomationRow<Footer: View>: View {
             .onTapGesture {
                 isOn?.wrappedValue.toggle()
             }
+            // One element for the row: a switch named by the title, or the
+            // title and subtitle above the footer's controls.
+            .accessibilityElement(children: .combine)
+            .accessibilityHint(switchHint)
 
             footer
         }
@@ -327,7 +337,8 @@ struct RegenLimitRow: View {
             title: "Regen Limit",
             subtitle: firmware.unavailableReason
                 ?? (available
-                    ? "Resets when the car shifts to P."
+                    // Points to the ways to change it without touching the phone.
+                    ? "Resets in Park. Tip: pin it to Drive or bind it to a multi-finger tap."
                     : "Shift to Drive to set a limit."),
             isOn: nil
         ) {
@@ -339,7 +350,7 @@ struct RegenLimitRow: View {
                 // A direct link, not a description of where the setting is.
                 NavigationLink(value: AppRoute.dashKitSettings) {
                     Text("Update Firmware")
-                        .font(.system(size: 14, weight: .semibold))
+                        .dashFont(14, weight: .semibold)
                         .foregroundColor(.dashAccent)
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
@@ -359,7 +370,7 @@ struct ChoiceFooter: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(label)
                 .foregroundColor(.dashTextMuted)
-                .font(.system(size: 14))
+                .dashFont(14)
 
             SegmentedSelector(options: options, selection: $selection)
         }
@@ -375,31 +386,42 @@ struct SegmentedSelector: View {
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
-        HStack(spacing: 3) {
+        // Segments side by side while every label fits on one line; with
+        // large text they stack, full width, so no label gets cut off.
+        ViewThatFits(in: .horizontal) {
+            segments(HStackLayout(spacing: 3), lineLimit: 1)
+            segments(VStackLayout(spacing: 3), lineLimit: nil)
+        }
+        .accessibilityElement(children: .contain)
+        .padding(3)
+        .background(background)
+        .clipShape(RoundedRectangle(cornerRadius: DashMetrics.smallCorner))
+    }
+
+    private func segments(_ layout: some Layout, lineLimit: Int?) -> some View {
+        layout {
             ForEach(options.indices, id: \.self) { index in
                 let isSelected = index == selection
                 Button {
                     selection = index
                 } label: {
                     Text(options[index])
-                        .font(.system(size: 14, weight: isSelected ? .semibold : .regular))
+                        .dashFont(14, weight: isSelected ? .semibold : .regular)
                         // Dark text on the accent: white on it is only 2.4:1.
                         // Disabled, the selection turns gray like a system control.
                         .foregroundColor(isSelected ? (isEnabled ? .dashBackground : .white) : .dashTextMuted)
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
+                        .lineLimit(lineLimit)
+                        .multilineTextAlignment(.center)
+                        // At least 44 pt tall, and the whole segment takes the tap.
+                        .frame(maxWidth: .infinity, minHeight: 44)
                         .background(isSelected ? (isEnabled ? Color.dashAccent : Color.white.opacity(0.16)) : Color.clear)
                         .clipShape(RoundedRectangle(cornerRadius: 8))
+                        .contentShape(RoundedRectangle(cornerRadius: 8))
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
-        .accessibilityElement(children: .contain)
-        .padding(3)
-        .background(background)
-        .clipShape(RoundedRectangle(cornerRadius: DashMetrics.smallCorner))
     }
 }
 
@@ -415,8 +437,10 @@ struct ValuePickerFooter: View {
             HStack {
                 Text(label)
                     .foregroundColor(.dashTextMuted)
-                    .font(.system(size: 14))
+                    .dashFont(14)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    // The button reads it as its label.
+                    .accessibilityHidden(true)
 
                 Button {
                     withAnimation { expanded.toggle() }
@@ -424,9 +448,9 @@ struct ValuePickerFooter: View {
                     HStack(spacing: 2) {
                         Text("\(value) \(unit)")
                             .foregroundColor(.white)
-                            .font(.system(size: 15))
+                            .dashFont(15)
                         Image(systemName: "chevron.down")
-                            .font(.system(size: 11, weight: .semibold))
+                            .dashFont(11, weight: .semibold)
                             .foregroundColor(.dashTextMuted)
                             .rotationEffect(.degrees(expanded ? 180 : 0))
                     }
@@ -435,16 +459,24 @@ struct ValuePickerFooter: View {
                     .padding(.vertical, 8)
                     .background(Color.dashBackground)
                     .clipShape(RoundedRectangle(cornerRadius: DashMetrics.smallCorner))
+                    // The chip stays compact; the tap area is 44 pt tall.
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
+                .accessibilityLabel(Text(label))
+                .accessibilityValue(Text("\(value) \(unit)"))
+                .accessibilityHint(expanded ? Text("Hides the picker") : Text("Shows a picker to change the value"))
             }
-            .padding(.top, 10)
+            // 5 pt plus the taller tap area keeps the chip where it was.
+            .padding(.top, 5)
 
             if expanded {
-                Picker("", selection: $value) {
+                Picker(label, selection: $value) {
                     ForEach(options, id: \.self) { option in
                         Text("\(option) \(unit)").tag(option)
                     }
                 }
+                .labelsHidden()
                 .pickerStyle(.wheel)
                 .frame(height: 120)
                 .frame(maxWidth: .infinity)

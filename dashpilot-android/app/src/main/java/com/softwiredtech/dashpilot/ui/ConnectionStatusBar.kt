@@ -1,5 +1,6 @@
 package com.softwiredtech.dashpilot.ui
 
+import com.softwiredtech.dashpilot.datasource.BleIssue
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -52,8 +53,15 @@ fun ConnectionStatusBar(
         is ConnectionStatus.Connected -> stringResource(R.string.connection_status_connected)
         is ConnectionStatus.Connecting -> stringResource(R.string.connection_status_connecting)
         is ConnectionStatus.Disconnected -> stringResource(R.string.connection_status_not_connected)
-        is ConnectionStatus.Error -> stringResource(R.string.connection_status_failed)
+        is ConnectionStatus.Error -> when (connectionStatus.issue) {
+            BleIssue.PERMISSION_DENIED -> stringResource(R.string.connection_status_bluetooth_denied)
+            BleIssue.BLUETOOTH_OFF -> stringResource(R.string.connection_status_bluetooth_off)
+            else -> stringResource(R.string.connection_status_failed)
+        }
     }
+    // Denied or switched-off Bluetooth needs its own fix, not another connect attempt.
+    val bluetoothIssue = (connectionStatus as? ConnectionStatus.Error)?.issue
+        .let { it == BleIssue.PERMISSION_DENIED || it == BleIssue.BLUETOOTH_OFF }
 
     Row(
         modifier = modifier
@@ -61,12 +69,12 @@ fun ConnectionStatusBar(
             // A minimum, not a fixed height: with a larger system font the two
             // lines need more, and a fixed height clipped the status line.
             .heightIn(min = 40.dp)
-            .clickable(enabled = idle, onClick = onConnectDashKit),
+            .clickable(enabled = idle && !bluetoothIssue, onClick = onConnectDashKit),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         DashKitLogo(connected = connectionStatus is ConnectionStatus.Connected)
-        Column {
+        Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = sourceName,
                 color = Color.White,
@@ -77,9 +85,12 @@ fun ConnectionStatusBar(
                 text = statusText,
                 color = if (connectionStatus is ConnectionStatus.Error) DarkColors.Error else DarkColors.TextMuted,
                 fontSize = 12.sp,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
+        }
+        if (bluetoothIssue) {
+            BluetoothIssueAction(connectionStatus, onBluetoothEnabled = onConnectDashKit)
         }
     }
 }

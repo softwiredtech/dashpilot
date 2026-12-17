@@ -19,7 +19,14 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -31,6 +38,7 @@ import com.softwiredtech.dashpilot.datamodel.dash.DashboardConfig
 import com.softwiredtech.dashpilot.datamodel.dash.availableDashboards
 import com.softwiredtech.dashpilot.ui.theme.AccentColor
 import com.softwiredtech.dashpilot.ui.theme.DarkColors
+import com.softwiredtech.dashpilot.ui.theme.OnAccentColor
 
 @Composable
 fun DashboardGallery(
@@ -47,9 +55,35 @@ fun DashboardGallery(
     val scope = rememberCoroutineScope()
     val focused = availableDashboards[pager.settledPage % count]
     val selected = focused.id == selectedDashboardId
+    val previewsLabel = stringResource(R.string.dashboard_gallery_previews)
+    val focusedState = stringResource(
+        R.string.dashboard_gallery_state, stringResource(focused.nameRes), pager.settledPage % count + 1, count
+    )
+    val nextLabel = stringResource(R.string.dashboard_next)
+    val previousLabel = stringResource(R.string.dashboard_previous)
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
+        BoxWithConstraints(
+            Modifier
+                .fillMaxWidth()
+                // One element for TalkBack: the focused dashboard and its
+                // position, with actions to browse.
+                .clearAndSetSemantics {
+                    contentDescription = previewsLabel
+                    stateDescription = focusedState
+                    this.selected = selected
+                    customActions = listOf(
+                        CustomAccessibilityAction(nextLabel) {
+                            scope.launch { pager.animateScrollToPage(pager.settledPage + 1) }
+                            true
+                        },
+                        CustomAccessibilityAction(previousLabel) {
+                            scope.launch { pager.animateScrollToPage(pager.settledPage - 1) }
+                            true
+                        }
+                    )
+                }
+        ) {
             val cardWidth = (maxWidth * 0.72f).coerceAtMost(480.dp)
             HorizontalPager(
                 state = pager,
@@ -94,23 +128,41 @@ fun DashboardGallery(
                 }
             }
         }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        // The carousel already reads the name and position.
+        Row(
+            modifier = Modifier.fillMaxWidth().clearAndSetSemantics {},
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
             Text(stringResource(focused.nameRes), color = Color.White, fontSize = 16.sp,
                 modifier = Modifier.weight(1f))
             Text(stringResource(R.string.dashboard_gallery_position, pager.settledPage % count + 1, count),
                 color = DarkColors.TextMuted, fontSize = 13.sp)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedButton(onClick = { onPreview(focused) }, modifier = Modifier.weight(1f)) {
+        val previewButton = @Composable { modifier: Modifier ->
+            OutlinedButton(onClick = { onPreview(focused) }, modifier = modifier) {
                 Text(stringResource(R.string.dashboard_gallery_preview), color = Color.White)
             }
+        }
+        val useButton = @Composable { modifier: Modifier ->
             Button(
                 onClick = { onSelect(focused) },
                 enabled = !selected,
-                modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.buttonColors(containerColor = AccentColor)
+                modifier = modifier,
+                colors = ButtonDefaults.buttonColors(containerColor = AccentColor, contentColor = OnAccentColor)
             ) {
                 Text(stringResource(if (selected) R.string.dashboard_gallery_selected else R.string.dashboard_gallery_use))
+            }
+        }
+        // Stacked with large text, so the labels fit.
+        if (LocalDensity.current.fontScale >= 1.5f) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                previewButton(Modifier.fillMaxWidth())
+                useButton(Modifier.fillMaxWidth())
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                previewButton(Modifier.weight(1f))
+                useButton(Modifier.weight(1f))
             }
         }
         Text(stringResource(R.string.dashboard_gallery_hint), color = DarkColors.TextMuted, fontSize = 13.sp)

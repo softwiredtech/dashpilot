@@ -7,28 +7,35 @@ import SwiftUI
 /// Settings › Developer (`DataSourceRow`).
 struct ConnectionStatusBar: View {
     @Environment(ConnectionViewModel.self) var connectionVM
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         Button {
-            connectionVM.connectDashKit()
+            // Denied Bluetooth needs Settings, not another connect attempt.
+            if connectionVM.connectionIssue == .unauthorized,
+               let url = URL(string: UIApplication.openSettingsURLString) {
+                openURL(url)
+            } else {
+                connectionVM.connectDashKit()
+            }
         } label: {
             HStack(spacing: 10) {
                 DashKitLogo(connected: connectionVM.connectionStatus == .connected)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(sourceName)
                         .foregroundColor(.white)
-                        .font(.system(size: 15, weight: .semibold))
+                        .dashFont(15, weight: .semibold)
                     Text(statusText)
                         .foregroundColor(isError ? .dashError : .dashTextMuted)
-                        .font(.system(size: 12))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                        .dashFont(12)
+                        .lineLimit(2)
                 }
                 Spacer(minLength: 0)
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
         // Not `.disabled`: that would dim the logo and text while connected.
         .allowsHitTesting(isIdle)
     }
@@ -54,7 +61,12 @@ struct ConnectionStatusBar: View {
         case .connected: return "Connected"
         case .connecting: return "Connecting…"
         case .disconnected: return "Not connected"
-        case .error: return "Connection failed — tap to retry"
+        case .error:
+            switch connectionVM.connectionIssue {
+            case .unauthorized: return "Bluetooth access is off — tap to open Settings"
+            case .poweredOff: return "Bluetooth is off — turn it on in Control Center"
+            default: return "Connection failed — tap to retry"
+            }
         }
     }
 }

@@ -4,7 +4,6 @@ import UniformTypeIdentifiers
 private let dashGreen = Color(red: 0x5C / 255.0, green: 0xBD / 255.0, blue: 0x68 / 255.0)
 private let bgColor = Color(red: 0x0D / 255.0, green: 0x0D / 255.0, blue: 0x0D / 255.0)
 private let mutedText = Color(white: 0.53)
-private let borderColor = Color(white: 0.2)
 
 struct SettingsView: View {
     var isRoot = false
@@ -14,7 +13,6 @@ struct SettingsView: View {
         _selectedTab = State(initialValue: initialTab)
     }
 
-    @Environment(\.dismiss) private var dismiss
     @Environment(ConnectionViewModel.self) private var connectionVM
 
     /// 0 = General, 1 = DashKit (mirrors the Android settings tabs).
@@ -73,39 +71,43 @@ struct SettingsView: View {
         ZStack {
             bgColor.ignoresSafeArea()
 
-            VStack(spacing: 0) {
-                if !isRoot {
-                    ScreenHeader { dismiss() }
-                        .padding(.horizontal, 24)
-                }
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        if selectedTab == 0 {
-                            dashboardSection
-                            autoStartDriveSection
-                            carSection
-                            displaySection
-                            if showVisualizerSettings {
-                                visualizerSection
-                            }
-                            developerSection
-                            #if DEBUG
-                            replayOnboardingRow
-                            #endif
-                            versionRow
-                        } else {
-                            dashKitTab
-                        }
-                        Spacer().frame(height: 32)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    // At the top of the content, not pinned with safeAreaBar:
+                    // a pinned bar puts the large title under the iOS 26
+                    // scroll edge blur, so "Settings" is drawn blurred.
+                    Picker("Section", selection: $selectedTab) {
+                        Text("General").tag(0)
+                        Text("DashKit").tag(1)
                     }
-                    .padding(.top, 16)
+                    .pickerStyle(.segmented)
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 8)
+                    if selectedTab == 0 {
+                        dashboardSection
+                        autoStartDriveSection
+                        carSection
+                        displaySection
+                        if showVisualizerSettings {
+                            visualizerSection
+                        }
+                        // The data source (DashKit or Demo) is for everyone, e.g. App
+                        // Review without a DashKit; the other tools are DEBUG only.
+                        developerSection
+                        #if DEBUG
+                        replayOnboardingRow
+                        #endif
+                        versionRow
+                    } else {
+                        dashKitTab
+                    }
+                    Spacer().frame(height: 32)
                 }
-                .frame(maxHeight: .infinity)
-                Divider().background(borderColor)
-                tabRow
+                .padding(.top, 16)
             }
         }
-        .navigationBarHidden(true)
+        .navigationTitle("Settings")
+        .toolbarTitleDisplayMode(isRoot ? .inlineLarge : .inline)
         .fileImporter(isPresented: $pickingRiveFile,
                       allowedContentTypes: [.item]) { result in
             guard case .success(let url) = result, (try? DevRiveFile.save(from: url)) != nil else { return }
@@ -121,32 +123,6 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - Tabs
-
-    private static let tabTitles: [LocalizedStringKey] = ["General", "DashKit"]
-
-    private var tabRow: some View {
-        HStack(spacing: 0) {
-            ForEach(Array(Self.tabTitles.enumerated()), id: \.offset) { index, title in
-                Button {
-                    selectedTab = index
-                } label: {
-                    VStack(spacing: 8) {
-                        Text(title)
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundColor(selectedTab == index ? .white : mutedText)
-                        Rectangle()
-                            .fill(selectedTab == index ? dashGreen : Color.clear)
-                            .frame(height: 2)
-                    }
-                }
-                .frame(maxWidth: .infinity)
-            }
-        }
-        .padding(.vertical, 12)
-        .background(bgColor)
-    }
-
     // MARK: - DashKit Tab
 
     @ViewBuilder
@@ -156,9 +132,7 @@ struct SettingsView: View {
             DashKitSettingsView(bleManager: bleManager, updateManager: updateManager)
                 .padding(.horizontal, 24)
         } else {
-            Text("Connect to a DashKit device to manage it.")
-                .foregroundColor(mutedText)
-                .font(.system(size: 14))
+            DashKitConnectPrompt()
                 .padding(.horizontal, 24)
         }
     }
@@ -182,17 +156,32 @@ struct SettingsView: View {
             SettingsToggleRow(label: "Autostart", isOn: $autoStartDrive)
             Text("Automatically starts the dashboard when connected and the gear is shifted out of Park.")
                 .foregroundColor(mutedText)
-                .font(.system(size: 13))
+                .dashFont(13)
         }
         .padding(.horizontal, 24)
         .padding(.bottom, 16)
     }
 
+    /// Changing the car restarts the DashKit session, which would cut off a
+    /// firmware update.
+    private var otaInProgress: Bool {
+        connectionVM.firmwareUpdateManager?.otaInProgress ?? false
+    }
+
     private var carSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             sectionTitle("Car")
-            carModelOption(.teslaLegacy, name: "Model 3 / Model Y", years: "Model years 2019–2024")
-            carModelOption(.teslaJuniper, name: "Model Y Juniper", years: "Model year 2025 and newer")
+            Group {
+                carModelOption(.teslaLegacy, name: "Model 3 / Model Y", years: "Model years 2019–2024")
+                carModelOption(.teslaJuniper, name: "Model Y Juniper", years: "Model year 2025 and newer")
+            }
+            .disabled(otaInProgress)
+            .opacity(otaInProgress ? 0.5 : 1)
+            if otaInProgress {
+                Text("You can change the car after the DashKit update.")
+                    .foregroundColor(mutedText)
+                    .dashFont(13)
+            }
             Spacer().frame(height: 8)
         }
         .padding(.horizontal, 24)
@@ -210,15 +199,17 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(name)
                         .foregroundColor(.white)
-                        .font(.system(size: 16))
+                        .dashFont(16)
                     Text(years)
                         .foregroundColor(mutedText)
-                        .font(.system(size: 13))
+                        .dashFont(13)
                 }
                 Spacer()
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                     .foregroundColor(selected ? dashGreen : mutedText)
-                    .font(.system(size: 20))
+                    .dashFont(20)
+                    // Read as the selected trait instead.
+                    .accessibilityHidden(true)
             }
             .padding(12)
             .background(Color(white: 0.1))
@@ -230,6 +221,7 @@ struct SettingsView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     // MARK: - Display Section
@@ -274,15 +266,26 @@ struct SettingsView: View {
     }
 
     private var renderQualityRow: some View {
-        HStack {
-            Text("Render Quality")
-                .foregroundColor(.white)
-                .font(.system(size: 16))
-            Spacer(minLength: 12)
-            RenderQualityPicker(selected: $renderQuality)
-                .layoutPriority(1)
+        // Label above the picker when both don't fit on one line (large text).
+        ViewThatFits(in: .horizontal) {
+            HStack {
+                renderQualityLabel
+                Spacer(minLength: 12)
+                RenderQualityPicker(selected: $renderQuality)
+                    .layoutPriority(1)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                renderQualityLabel
+                RenderQualityPicker(selected: $renderQuality)
+            }
         }
         .padding(.vertical, 4)
+    }
+
+    private var renderQualityLabel: some View {
+        Text("Render Quality")
+            .foregroundColor(.white)
+            .dashFont(16)
     }
 
     // MARK: - Developer Section
@@ -293,19 +296,22 @@ struct SettingsView: View {
 
             DataSourceRow()
 
+            #if DEBUG
+            // Developer tools are for builds from Xcode only.
             Button {
                 pickingRiveFile = true
             } label: {
                 HStack {
                     Text("Load Rive File")
                         .foregroundColor(.white)
-                        .font(.system(size: 16))
+                        .dashFont(16)
                     Spacer()
                     Image(systemName: "chevron.right")
                         .foregroundColor(mutedText)
-                        .font(.system(size: 14, weight: .medium))
+                        .dashFont(14, weight: .medium)
+                        .accessibilityHidden(true)
                 }
-                .padding(.vertical, 4)
+                .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -315,13 +321,13 @@ struct SettingsView: View {
 
             Text("Load dash app from URL")
                 .foregroundColor(.white)
-                .font(.system(size: 16))
+                .dashFont(16)
                 .padding(.top, 8)
             HStack(spacing: 8) {
-                TextField("", text: $devUrlDraft,
+                TextField("Load dash app from URL", text: $devUrlDraft,
                           prompt: Text(verbatim: "http://192.168.1.10:5173").foregroundColor(mutedText))
                     .foregroundColor(.white)
-                    .font(.system(size: 15))
+                    .dashFont(15)
                     .keyboardType(.URL)
                     .textContentType(.URL)
                     .textInputAutocapitalization(.never)
@@ -330,24 +336,29 @@ struct SettingsView: View {
                     .focused($devUrlFocused)
                     .onSubmit(loadDevUrl)
                     .padding(.horizontal, 12)
-                    .frame(height: 40)
+                    .frame(minHeight: 44)
                     .background(Color(white: 0.1))
                     .clipShape(RoundedRectangle(cornerRadius: 8))
-                Button("Load", action: loadDevUrl)
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 16)
-                    .frame(height: 40)
-                    .background(dashGreen)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                // Styled inside the label so the whole capsule is tappable.
+                Button(action: loadDevUrl) {
+                    Text("Load")
+                        .dashFont(15, weight: .medium)
+                        .foregroundColor(.dashOnAccent)
+                        .padding(.horizontal, 16)
+                        .frame(minHeight: 44)
+                        .background(dashGreen)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                }
+                .buttonStyle(.plain)
             }
             if devUrlInvalid {
                 Text("Enter a valid http(s) URL")
                     .foregroundColor(.red)
-                    .font(.system(size: 13))
+                    .dashFont(13)
             } else if loadedDevUrl == devUrlDraft && selectedDashboardId == devUrlDashboardId {
                 loadedLabel
             }
+            #endif
             Spacer().frame(height: 8)
         }
         .padding(.horizontal, 24)
@@ -356,7 +367,7 @@ struct SettingsView: View {
     private var loadedLabel: some View {
         Label("Loaded. Tap Drive to open it.", systemImage: "checkmark.circle.fill")
             .foregroundColor(dashGreen)
-            .font(.system(size: 13))
+            .dashFont(13)
     }
 
     private func showDevHintOnce() {
@@ -395,15 +406,18 @@ struct SettingsView: View {
             HStack {
                 Text("Replay onboarding")
                     .foregroundColor(.white)
-                    .font(.system(size: 16))
+                    .dashFont(16)
                 Spacer()
                 Image(systemName: "chevron.right")
                     .foregroundColor(mutedText)
-                    .font(.system(size: 14, weight: .medium))
+                    .dashFont(14, weight: .medium)
+                    .accessibilityHidden(true)
             }
+            // The whole row is the tap target (was only the text).
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
         .padding(.horizontal, 24)
-        .padding(.vertical, 12)
     }
 
     // MARK: - Version
@@ -411,15 +425,24 @@ struct SettingsView: View {
     private var versionRow: some View {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "–"
         let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "–"
-        return HStack {
-            Text("Version")
-                .foregroundColor(.white)
-                .font(.system(size: 16))
-            Spacer()
-            Text("\(version) (\(build))")
-                .foregroundColor(mutedText)
-                .font(.system(size: 16))
+        let label = Text("Version")
+            .foregroundColor(.white)
+        let value = Text("\(version) (\(build))")
+            .foregroundColor(mutedText)
+        // Value under the label when both don't fit on one line (large text).
+        return ViewThatFits(in: .horizontal) {
+            HStack {
+                label
+                Spacer()
+                value
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                label
+                value
+            }
         }
+        .dashFont(16)
+        .accessibilityElement(children: .combine)
         .padding(.horizontal, 24)
         .padding(.vertical, 12)
     }
@@ -429,9 +452,10 @@ struct SettingsView: View {
     private func sectionTitle(_ title: LocalizedStringKey) -> some View {
         Text(title)
             .foregroundColor(mutedText)
-            .font(.system(size: 16, weight: .medium))
+            .dashFont(16, weight: .medium)
             .padding(.top, 8)
             .padding(.bottom, 4)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -442,15 +466,14 @@ private struct SettingsToggleRow: View {
     @Binding var isOn: Bool
 
     var body: some View {
-        HStack {
+        // The visible text is the toggle's label, so VoiceOver reads one
+        // element ("Autostart, Switch button, Off") and the text can wrap.
+        Toggle(isOn: $isOn) {
             Text(label)
                 .foregroundColor(.white)
-                .font(.system(size: 16))
-            Spacer()
-            Toggle(label, isOn: $isOn)
-                .labelsHidden()
-                .tint(Color(red: 0x5C / 255.0, green: 0xBD / 255.0, blue: 0x68 / 255.0))
+                .dashFont(16)
         }
+        .tint(Color(red: 0x5C / 255.0, green: 0xBD / 255.0, blue: 0x68 / 255.0))
         .padding(.vertical, 4)
     }
 }
@@ -460,8 +483,10 @@ private struct SettingsToggleRow: View {
 private struct RenderQualityPicker: View {
     @Binding var selected: Int
 
-    private let options: [(Int, LocalizedStringKey)] = [(1, "Low"), (2, "Med"), (3, "High")]
+    private let options: [(Int, LocalizedStringKey)] = [(1, "Low"), (2, "Medium"), (3, "High")]
     private let accent = Color(red: 0x5C / 255.0, green: 0xBD / 255.0, blue: 0x68 / 255.0)
+    /// The label size after Dynamic Type, to keep shrunk labels at 11 pt or more.
+    @ScaledMetric(relativeTo: .footnote) private var labelSize: CGFloat = 13
 
     var body: some View {
         HStack(spacing: 0) {
@@ -470,15 +495,16 @@ private struct RenderQualityPicker: View {
                     selected = value
                 } label: {
                     Text(label)
-                        .font(.system(size: 13, weight: .medium))
+                        .dashFont(13, weight: .medium)
                         .lineLimit(1)
-                        .fixedSize()
-                        .foregroundColor(selected == value ? .white : Color(white: 0.53))
+                        .minimumScaleFactor(min(1, 11 / labelSize))
+                        .foregroundColor(selected == value ? .dashOnAccent : .dashTextSecondary)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
                         .background(selected == value ? accent : Color.clear)
                         .clipShape(RoundedRectangle(cornerRadius: 8))
                 }
+                .accessibilityAddTraits(selected == value ? .isSelected : [])
             }
         }
         .background(Color(white: 0.18))

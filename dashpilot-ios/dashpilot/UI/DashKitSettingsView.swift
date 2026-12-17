@@ -15,6 +15,8 @@ struct DashKitSettingsView: View {
     let bleManager: DashKitBleManager
     let updateManager: FirmwareUpdateManager
 
+    @Environment(ConnectionViewModel.self) private var connectionVM
+
     @State private var showPairDialog = false
     @State private var showRebootDialog = false
     @State private var pairStatus: String?
@@ -37,12 +39,19 @@ struct DashKitSettingsView: View {
             updateManager.start()
             await updateManager.checkForUpdate()
         }
+        // A reboot or pairing note from before the drop no longer applies.
+        .onChange(of: connected) { _, isConnected in
+            if isConnected {
+                rebootStatus = nil
+                pairStatus = nil
+            }
+        }
         .alert("Pair a new device?", isPresented: $showPairDialog) {
             Button("Open pairing") {
+                // On success the countdown below takes over (DashKit drops
+                // this phone for the window).
                 let ok = VehicleControl.sendEnterPairing(bleManager)
-                pairStatus = ok
-                    ? String(localized: "DashKit is open for pairing. Pair the new phone within 2 minutes.")
-                    : String(localized: "Connect to DashKit first to pair a new device")
+                pairStatus = ok ? nil : String(localized: "Connect to DashKit first to pair a new device")
             }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -66,8 +75,46 @@ struct DashKitSettingsView: View {
     private var firmwareInfoSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             SectionHeader("Firmware info")
-            InfoRow(label: "Status", value: connected ? String(localized: "Connected") : String(localized: "Disconnected"))
+            InfoRow(label: "Status", value: statusText)
             InfoRow(label: "Firmware version", value: installedVersionText)
+            if case .error(let message) = bleManager.connectionState {
+                Text(message)
+                    .foregroundColor(errorRed)
+                    .dashFont(13)
+                BluetoothSettingsButton(issue: bleManager.issue)
+            }
+            if canConnect {
+                // Reconnecting takes DashKit's only connection slot, which
+                // belongs to the new phone while the pairing window is open.
+                if let end = bleManager.pairingWindowEndsAt {
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        connectButton(enabled: end <= context.date)
+                    }
+                } else {
+                    connectButton(enabled: true)
+                }
+            }
+        }
+    }
+
+    private var statusText: String {
+        switch bleManager.connectionState {
+        case .connected: return String(localized: "Connected")
+        case .connecting: return String(localized: "Connecting…")
+        case .disconnected, .error: return String(localized: "Disconnected")
+        }
+    }
+
+    private var canConnect: Bool {
+        switch bleManager.connectionState {
+        case .disconnected, .error: return true
+        case .connecting, .connected: return false
+        }
+    }
+
+    private func connectButton(enabled: Bool) -> some View {
+        WideButton(label: "Connect", enabled: enabled) {
+            connectionVM.connectDashKit()
         }
     }
 
@@ -84,15 +131,33 @@ struct DashKitSettingsView: View {
             WideButton(label: "Pair a new device", enabled: connected) {
                 showPairDialog = true
             }
-            if !connected {
-                Text("Connect to DashKit first to pair a new device")
-                    .foregroundColor(mutedText)
-                    .font(.system(size: 13))
-            } else if let pairStatus {
-                Text(pairStatus)
-                    .foregroundColor(mutedText)
-                    .font(.system(size: 13))
+            // Ticks only while a window was opened, for the countdown.
+            if let end = bleManager.pairingWindowEndsAt {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    pairingCaption(windowEnd: end, now: context.date)
+                }
+            } else {
+                pairingCaption(windowEnd: nil, now: Date())
             }
+        }
+    }
+
+    @ViewBuilder
+    private func pairingCaption(windowEnd: Date?, now: Date) -> some View {
+        if let windowEnd, windowEnd > now {
+            let remaining = Duration.seconds(windowEnd.timeIntervalSince(now).rounded(.up))
+                .formatted(.time(pattern: .minuteSecond))
+            Text("DashKit is open for pairing. Pair the new phone within \(remaining).")
+                .foregroundColor(mutedText)
+                .dashFont(13)
+        } else if !connected {
+            Text("Connect to DashKit first to pair a new device")
+                .foregroundColor(mutedText)
+                .dashFont(13)
+        } else if let pairStatus {
+            Text(pairStatus)
+                .foregroundColor(mutedText)
+                .dashFont(13)
         }
     }
 
@@ -104,10 +169,11 @@ struct DashKitSettingsView: View {
             WideButton(label: "Reboot DashKit", enabled: connected) {
                 showRebootDialog = true
             }
-            if let rebootStatus, connected {
+            // Kept while DashKit restarts; cleared once it is back.
+            if let rebootStatus {
                 Text(rebootStatus)
                     .foregroundColor(mutedText)
-                    .font(.system(size: 13))
+                    .dashFont(13)
             }
         }
     }
@@ -128,6 +194,12 @@ private struct FirmwareUpdateSection: View {
     @State private var showFileImporter = false
     @State private var picked: PickedFirmware?
     @State private var fileError: String?
+    @State private var confirmInstall: FirmwareManifest?
+    @State private var showCancelConfirm = false
+
+    /// Updating while driving is unsafe (DashKit restarts at the end), so
+    /// installs wait for Park.
+    private var carInGear: Bool { ControlsState.shared.carInGear }
 
     /// While an upload is in progress (or just finished), show only OTA status.
     private var uploadActive: Bool {
@@ -144,9 +216,10 @@ private struct FirmwareUpdateSection: View {
             if updateManager.downloading {
                 Text("Downloading firmware…")
                     .foregroundColor(.white)
-                    .font(.system(size: 14))
+                    .dashFont(14)
                 ProgressView()
                     .tint(accent)
+                cancelUpdateButton
             } else if uploadActive {
                 otaStatus
             } else {
@@ -154,16 +227,21 @@ private struct FirmwareUpdateSection: View {
                 if updateManager.localFirmware {
                     Text("DashKit is running a firmware installed from a file. Install the published version to go back to official releases.")
                         .foregroundColor(mutedText)
-                        .font(.system(size: 13))
+                        .dashFont(13)
                 }
-                WideButton(label: "Install firmware from file", enabled: connected && updateManager.check != .checking, style: .secondary) {
+                WideButton(label: "Install firmware from file", enabled: connected && updateManager.check != .checking && !carInGear, style: .secondary) {
                     fileError = nil
                     showFileImporter = true
+                }
+                if connected && carInGear {
+                    Text("Shift to Park to update DashKit.")
+                        .foregroundColor(mutedText)
+                        .dashFont(13)
                 }
                 if let fileError {
                     Text(fileError)
                         .foregroundColor(errorRed)
-                        .font(.system(size: 13))
+                        .dashFont(13)
                 }
             }
         }
@@ -183,6 +261,7 @@ private struct FirmwareUpdateSection: View {
         }
         .alert("Install firmware from file?", isPresented: Binding(get: { picked != nil }, set: { if !$0 { picked = nil } }), presenting: picked) { firmware in
             Button("Install") {
+                guard !carInGear else { return }
                 if !updateManager.installLocal(firmware.bytes) {
                     fileError = String(localized: "The selected file is not a DashKit firmware image")
                 }
@@ -190,6 +269,33 @@ private struct FirmwareUpdateSection: View {
             Button("Cancel", role: .cancel) {}
         } message: { firmware in
             Text("\(firmware.name) (\(ByteCountFormatter.string(fromByteCount: Int64(firmware.bytes.count), countStyle: .file))) will be uploaded to DashKit. Only install firmware built for DashKit.")
+        }
+        .alert(
+            Text("Install DashKit \(confirmInstall?.version ?? "")?"),
+            isPresented: Binding(get: { confirmInstall != nil }, set: { if !$0 { confirmInstall = nil } }),
+            presenting: confirmInstall
+        ) { manifest in
+            Button("Install") {
+                guard !carInGear else { return }
+                updateManager.install(manifest)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Keep the car in Park and DashPilot open. DashKit restarts when the update is done.")
+        }
+        .alert("Cancel the update?", isPresented: $showCancelConfirm) {
+            Button("Cancel Update", role: .destructive) {
+                updateManager.cancel()
+            }
+            Button("Keep Updating", role: .cancel) {}
+        } message: {
+            Text("DashKit keeps its current firmware.")
+        }
+    }
+
+    private var cancelUpdateButton: some View {
+        WideButton(label: "Cancel Update", enabled: true, style: .secondary) {
+            showCancelConfirm = true
         }
     }
 
@@ -201,29 +307,32 @@ private struct FirmwareUpdateSection: View {
         case .checking:
             Text("Checking for updates…")
                 .foregroundColor(mutedText)
-                .font(.system(size: 14))
+                .dashFont(14)
         case .upToDate:
             Text("DashKit firmware is up to date")
                 .foregroundColor(mutedText)
-                .font(.system(size: 14))
+                .dashFont(14)
         case .available(let manifest):
             Text(updateManager.localFirmware
                  ? "Published version \(manifest.version) is available"
                  : "Version \(manifest.version) is available")
                 .foregroundColor(.white)
-                .font(.system(size: 14))
+                .dashFont(14)
             if let notes = manifest.notes, !notes.isEmpty {
                 Text(notes)
                     .foregroundColor(mutedText)
-                    .font(.system(size: 13))
+                    .dashFont(13)
             }
-            WideButton(label: updateManager.localFirmware ? "Install published version" : "Install update", enabled: true) {
-                Task { await updateManager.install(manifest) }
+            WideButton(label: updateManager.localFirmware ? "Install published version" : "Install update", enabled: !carInGear) {
+                confirmInstall = manifest
             }
         case .error(let message):
-            Text("Update failed: \(message)")
+            Text(message)
                 .foregroundColor(errorRed)
-                .font(.system(size: 14))
+                .dashFont(14)
+            WideButton(label: "Try Again", enabled: connected) {
+                Task { await updateManager.checkForUpdate() }
+            }
         }
     }
 
@@ -235,22 +344,31 @@ private struct FirmwareUpdateSection: View {
         case .connecting:
             Text("Connecting…")
                 .foregroundColor(mutedText)
-                .font(.system(size: 14))
+                .dashFont(14)
+            cancelUpdateButton
         case .uploading(let progress):
             Text(String(format: String(localized: "Uploading firmware… %d%%"), Int(progress * 100)))
                 .foregroundColor(.white)
-                .font(.system(size: 14))
+                .dashFont(14)
             ProgressView(value: progress)
                 .tint(accent)
+                .accessibilityLabel("Firmware upload")
+                .accessibilityValue(Text(progress, format: .percent.precision(.fractionLength(0))))
+            Text("Keep DashPilot open and stay near DashKit.")
+                .foregroundColor(mutedText)
+                .dashFont(13)
+            cancelUpdateButton
         case .rebooting:
             Text("Update complete! Rebooting DashKit…")
                 .foregroundColor(accent)
-                .font(.system(size: 14))
+                .dashFont(14)
         case .error(let message):
-            Text("Update failed: \(message)")
+            Text(message)
                 .foregroundColor(errorRed)
-                .font(.system(size: 14))
-            WideButton(label: "Update DashKit Firmware", enabled: true) {
+                .dashFont(14)
+            // Back to the update check, which offers the install again (or
+            // reports the new version if the update did land).
+            WideButton(label: "Try Again", enabled: true) {
                 updateManager.cancel()
                 Task { await updateManager.checkForUpdate() }
             }
@@ -270,7 +388,8 @@ private struct SectionHeader: View {
     var body: some View {
         Text(title)
             .foregroundColor(mutedText)
-            .font(.system(size: 16, weight: .medium))
+            .dashFont(16, weight: .medium)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -279,15 +398,25 @@ private struct InfoRow: View {
     let value: String
 
     var body: some View {
-        HStack {
-            Text(label)
-                .foregroundColor(.white)
-                .font(.system(size: 16))
-            Spacer()
-            Text(value)
-                .foregroundColor(mutedText)
-                .font(.system(size: 16))
+        let labelText = Text(label)
+            .foregroundColor(.white)
+        let valueText = Text(value)
+            .foregroundColor(mutedText)
+        // Value under the label when both don't fit on one line (large text).
+        ViewThatFits(in: .horizontal) {
+            HStack {
+                labelText
+                Spacer()
+                valueText
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                labelText
+                valueText
+            }
         }
+        .dashFont(16)
+        // One element: "Firmware version, 0.3.3".
+        .accessibilityElement(children: .combine)
         .padding(.vertical, 4)
     }
 }
@@ -303,13 +432,41 @@ private struct WideButton: View {
     var body: some View {
         Button(action: action) {
             Text(label)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundColor(enabled ? .white : mutedText)
+                .dashFont(16, weight: .semibold)
+                .foregroundColor(enabled ? (style == .primary ? .dashOnAccent : .white) : mutedText)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
                 .frame(maxWidth: .infinity)
-                .frame(height: 48)
+                .frame(minHeight: 48)
         }
         .background(enabled ? (style == .primary ? accent : secondaryFill) : borderColor)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .disabled(!enabled)
+    }
+}
+
+// MARK: - Not connected
+
+/// DashKit tab content while no DashKit session exists: offers to connect.
+struct DashKitConnectPrompt: View {
+    @Environment(ConnectionViewModel.self) private var connectionVM
+
+    private var canConnect: Bool {
+        switch connectionVM.connectionStatus {
+        case .disconnected, .error: return true
+        case .connecting, .connected: return false
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Connect to a DashKit device to manage it.")
+                .foregroundColor(mutedText)
+                .dashFont(14)
+            WideButton(label: "Connect", enabled: canConnect) {
+                connectionVM.connectDashKit()
+            }
+        }
     }
 }

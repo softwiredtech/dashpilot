@@ -31,20 +31,24 @@ private struct TipRow: View {
     let systemImage: String
     let text: LocalizedStringKey
 
+    /// Icon tile grows with the icon at larger text sizes.
+    @ScaledMetric(relativeTo: .caption) private var tileSide: CGFloat = 24
+
     var body: some View {
         HStack(spacing: 12) {
             ZStack {
                 RoundedRectangle(cornerRadius: OnboardingStyle.radiusSmall)
                     .fill(OnboardingStyle.accent.opacity(0.15))
                 Image(systemName: systemImage)
-                    .font(.system(size: 12))
+                    .dashFont(12)
                     .foregroundColor(OnboardingStyle.accent)
             }
-            .frame(width: 24, height: 24)
+            .frame(width: tileSide, height: tileSide)
+            .accessibilityHidden(true)
 
             Text(text)
                 .foregroundColor(OnboardingStyle.textPrimary)
-                .font(.system(size: OnboardingStyle.bodySize))
+                .dashFont(OnboardingStyle.bodySize)
 
             Spacer()
         }

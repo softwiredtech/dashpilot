@@ -18,6 +18,26 @@ internal fun parseRegenLimitStatus(data: ByteArray): RegenLimitStatus? {
     )
 }
 
+// BMS_bmbMinMax on the vehicle bus carries the pack min/max temperatures on
+// mux 0 (bits 0-1 of byte 0), in both Tesla DBCs. The decoder reports 0 until
+// then, which is also a real reading, so the data source remembers whether one came.
+internal const val VEHICLE_BUS = 1
+internal const val BMS_BMB_MIN_MAX_ID = 0x332
+
+internal fun isPackTempFrame(bus: Int, address: Int, data: ByteArray, offset: Int, length: Int): Boolean =
+    bus == VEHICLE_BUS && address == BMS_BMB_MIN_MAX_ID &&
+        length > 0 && (data[offset].toInt() and 0x3) == 0
+
+// True if any frame of the packet carries the pack temperatures.
+internal fun CanPacket.hasPackTempFrame(): Boolean {
+    var offset = 0
+    for (i in 0 until count) {
+        if (isPackTempFrame(buses[i], addresses[i], data, offset, lengths[i])) return true
+        offset += lengths[i]
+    }
+    return false
+}
+
 // One BLE packet's frames, in the arrays the native decoder takes: frame i is
 // buses[i] / addresses[i], its lengths[i] bytes follow the earlier frames' in data.
 class CanPacket(

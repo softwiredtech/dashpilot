@@ -3,9 +3,10 @@ import CoreBluetooth
 
 /// One-shot launch-time scan that answers "is a DashKit advertising nearby?"
 /// (port of the Android `scanForDashKit` startup discovery). Unlike Android,
-/// iOS has no bond-state API, so `ConnectionViewModel` decides what a "found"
-/// result means: silent auto-connect once onboarding was completed, otherwise
-/// it presents the onboarding flow first.
+/// iOS has no bond-state API; `ConnectionViewModel` only runs this after
+/// onboarding was completed and Bluetooth access was given (creating the
+/// central would otherwise show the system prompt with no context), and
+/// auto-connects when a DashKit is found.
 final class DashKitStartupScanner: NSObject, CBCentralManagerDelegate {
 
     private var central: CBCentralManager?

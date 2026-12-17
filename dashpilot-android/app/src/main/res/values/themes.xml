@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
 
-    <style name="Theme.DashPilot" parent="android:Theme.Material.NoActionBar" />
+    <!-- Dark-only app: the window and the Android 12+ splash use the app
+         background so there is no light flash before Compose draws. -->
+    <style name="Theme.DashPilot" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/dash_background</item>
+        <item name="android:statusBarColor">@color/dash_background</item>
+        <item name="android:navigationBarColor">@color/dash_background</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowSplashScreenBackground" tools:targetApi="31">@color/dash_background</item>
+    </style>
 </resources>

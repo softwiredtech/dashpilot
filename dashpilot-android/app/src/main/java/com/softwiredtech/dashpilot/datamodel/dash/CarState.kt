@@ -27,6 +27,9 @@ data class CarState(
     val packCurrent: Float = 0f,
     val packTMin: Float = 0f,
     val packTMax: Float = 0f,
+    // Set once a pack temperature was actually received; 0 °C is a real
+    // reading in winter, so 0 alone can't mean "no value".
+    val packTempAvailable: Boolean = false,
     val odometer: Float = 0f,
     val acTemp: Float = 0f,
     val acTempRight: Float = 0f,
@@ -80,8 +83,9 @@ data class CarState(
 ) {
     fun toImperial(): CarState = copy(
         odometer = odometer * KM_TO_MILES,
-        packTMin = if (packTMin != 0f) packTMin * 1.8f + 32f else 0f,
-        packTMax = if (packTMax != 0f) packTMax * 1.8f + 32f else 0f,
+        packTMin = if (packTempAvailable) packTMin * 1.8f + 32f else 0f,
+        packTMax = if (packTempAvailable) packTMax * 1.8f + 32f else 0f,
+        // A setpoint is never below 15 °C, so 0 still means "none" here.
         acTemp = if (acTemp != 0f) acTemp * 1.8f + 32f else 0f,
         acTempRight = if (acTempRight != 0f) acTempRight * 1.8f + 32f else 0f,
         fusedSpeedLimit = if (speedLimitSignsInKm()) fusedSpeedLimit * KM_TO_MILES else fusedSpeedLimit,

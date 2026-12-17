@@ -336,7 +336,6 @@
       }
     },
     "Battery" : {
-      "extractionState" : "stale",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -3011,6 +3010,9 @@
           }
         }
       }
+    },
+    "Section" : {
+      "comment" : "The accessibility label of the picker that switches between the General and DashKit settings."
     },
     "Selected" : {
       "extractionState" : "manual",

@@ -54,10 +54,17 @@
     <string name="settings_car_model_legacy_years">Model years 2019–2024</string>
     <string name="settings_car_model_juniper">Model Y Juniper</string>
     <string name="settings_car_model_juniper_years">Model year 2025 and newer</string>
+    <string name="settings_car_model_locked_during_update">You can change the car after the DashKit update.</string>
     <string name="settings_toggle_always_on_blind_spot_monitor">Always on blind-spot monitor</string>
     <string name="settings_toggle_dark_mode">Dark mode</string>
     <string name="settings_dark_mode_background_brightness">Background brightness</string>
     <string name="dashboard_rotate_prompt">Rotate your phone to landscape</string>
+    <string name="dashboard_done">Done</string>
+    <string name="dashboard_next">Next Dashboard</string>
+    <string name="dashboard_previous">Previous Dashboard</string>
+    <string name="dashboard_stop_to_switch">Stop the car to switch dashboards.</string>
+    <string name="dashboard_load_failed">Couldn\'t load the dashboard.</string>
+    <string name="dashboard_try_again">Try Again</string>
     <string name="settings_section_firmware">Firmware</string>
     <string name="settings_firmware_update">Update DashKit Firmware</string>
     <string name="settings_firmware_scanning">Scanning for DashKit…</string>
@@ -65,6 +72,18 @@
     <string name="settings_firmware_uploading">Uploading firmware… %1$d%%</string>
     <string name="settings_firmware_rebooting">Update complete! Rebooting DashKit…</string>
     <string name="settings_firmware_error">Update failed: %1$s</string>
+    <string name="settings_firmware_try_again">Try Again</string>
+    <string name="settings_firmware_cancel">Cancel Update</string>
+    <string name="settings_firmware_cancel_dialog_title">Cancel the update?</string>
+    <string name="settings_firmware_cancel_dialog_body">DashKit keeps its current firmware.</string>
+    <string name="settings_firmware_cancel_dialog_confirm">Cancel Update</string>
+    <string name="settings_firmware_cancel_dialog_dismiss">Keep Updating</string>
+    <string name="settings_firmware_keep_open">Keep DashPilot open and stay near DashKit.</string>
+    <string name="settings_firmware_shift_to_park">Shift to Park to update DashKit.</string>
+    <string name="settings_firmware_install_dialog_title">Install DashKit %1$s?</string>
+    <string name="settings_firmware_install_dialog_body">Keep the car in Park and DashPilot open. DashKit restarts when the update is done.</string>
+    <string name="settings_firmware_install_dialog_confirm">Install</string>
+    <string name="settings_firmware_install_dialog_cancel">Cancel</string>
     <string name="settings_firmware_not_connected">Connect to DashKit first to update firmware</string>
     <string name="settings_firmware_checking">Checking for updates…</string>
     <string name="settings_firmware_up_to_date">DashKit firmware is up to date</string>
@@ -90,6 +109,8 @@
     <string name="settings_firmware_info_status">Status</string>
     <string name="settings_firmware_info_connected">Connected</string>
     <string name="settings_firmware_info_disconnected">Disconnected</string>
+    <string name="settings_firmware_info_connecting">Connecting…</string>
+    <string name="settings_dashkit_connect">Connect</string>
     <string name="settings_firmware_info_version">Firmware version</string>
     <string name="settings_firmware_info_unknown">Unknown</string>
 
@@ -114,6 +135,7 @@
     <string name="settings_pair_dialog_confirm">Open pairing</string>
     <string name="settings_pair_dialog_cancel">Cancel</string>
     <string name="settings_pair_opened">DashKit is open for pairing. Pair the new phone within 2 minutes.</string>
+    <string name="settings_pair_opened_countdown">DashKit is open for pairing. Pair the new phone within %1$s.</string>
 
     <!-- Onboarding -->
     <string name="onboarding_top_title">Setup</string>
@@ -124,6 +146,7 @@
     <string name="onboarding_pair_searching_cta">Pairing…</string>
     <string name="onboarding_pair_idle_title">Pair your DashKit</string>
     <string name="onboarding_pair_idle_subtitle">Plug the DashKit into your car\'s debug port, then tap below to pair over Bluetooth.</string>
+    <string name="onboarding_pair_idle_subtitle_permission">Plug the DashKit into your car\'s debug port, then tap below. DashPilot connects to DashKit over Bluetooth, so Android asks to allow Nearby devices.</string>
     <string name="onboarding_pair_searching_title">Looking for DashKit…</string>
     <string name="onboarding_pair_searching_subtitle">Hold the device close to your phone. This usually takes a few seconds.</string>
     <string name="onboarding_pair_success_title">You\'re all set!</string>
@@ -220,6 +243,9 @@
     <string name="home_widget_battery_temp">Battery Temp</string>
     <string name="home_widget_ac_temp">AC Setpoint</string>
     <string name="home_widget_odometer">Odometer</string>
+    <string name="home_dashkit_not_connected">DashKit not connected</string>
+    <string name="live_data_connect_note">Connect to DashKit to see live data.</string>
+    <string name="value_unavailable">No data</string>
     <string name="setup_vehicle_cd">Vehicle</string>
     <string name="setup_phone_cd">Phone</string>
 
@@ -258,6 +284,39 @@
     <string name="control_regen_limit_value">Regen Limit: %1$s</string>
     <string name="control_pin_to_drive">Pin to Drive</string>
     <string name="control_unpin_from_drive">Unpin from Drive</string>
+    <string name="control_battery_preheat">Battery Preheat On/Off</string>
+    <string name="control_battery_preheat_title">Battery Preheat</string>
+    <string name="control_battery_preheat_start">Start Battery Preheat</string>
+    <string name="control_battery_preheat_stop">Stop Battery Preheat</string>
+    <string name="control_charge_port">Charge Port Open/Close</string>
+    <string name="control_charge_port_title">Charge Port</string>
+    <string name="control_charge_port_open_action">Open Charge Port</string>
+    <string name="control_charge_port_close_action">Close Charge Port</string>
+    <string name="control_mirrors">Mirrors Fold/Unfold</string>
+    <string name="control_mirrors_title">Mirrors</string>
+    <string name="control_mirrors_fold">Fold Mirrors</string>
+    <string name="control_mirrors_unfold">Unfold Mirrors</string>
+    <string name="control_rear_fan">Toggle Rear Fan</string>
+    <string name="control_choice_start">Start</string>
+    <string name="control_choice_stop">Stop</string>
+    <string name="control_choice_open">Open</string>
+    <string name="control_choice_close">Close</string>
+    <string name="control_choice_fold">Fold</string>
+    <string name="control_choice_unfold">Unfold</string>
+    <string name="control_shift_to_p_unlatch">Shift to P to unlatch</string>
+    <string name="control_shift_to_p_open">Shift to P to open</string>
+    <string name="control_confirm_unlatch_front_left">Unlatch Driver Door?</string>
+    <string name="control_confirm_unlatch_front_right">Unlatch Passenger Door?</string>
+    <string name="control_confirm_unlatch_rear_left">Unlatch Rear Left Door?</string>
+    <string name="control_confirm_unlatch_rear_right">Unlatch Rear Right Door?</string>
+    <string name="control_confirm_door_message">The door opens, and DashPilot can\'t close it again.</string>
+    <string name="control_confirm_unlatch">Unlatch</string>
+    <string name="control_confirm_frunk_title">Open Frunk?</string>
+    <string name="control_confirm_frunk_message">DashPilot can\'t close the frunk again.</string>
+    <string name="control_confirm_open">Open</string>
+    <string name="control_error_not_connected">Couldn\'t send. DashKit isn\'t connected.</string>
+    <string name="control_error_not_sent">Couldn\'t send. Try again.</string>
+    <string name="control_error_refused">DashKit didn\'t accept the command.</string>
 
     <!-- Automations -->
     <string name="automations_title">Automations</string>
@@ -284,7 +343,7 @@
     <string name="automations_section_driving">Driving</string>
     <string name="automations_kickdown_title">Kick-down</string>
     <string name="automations_regen_limit_title">Regen Limit</string>
-    <string name="automations_regen_limit_subtitle">Resets when the car shifts to P.</string>
+    <string name="automations_regen_limit_subtitle">Resets in Park. Tip: pin it to Drive or bind it to a multi-finger tap.</string>
     <string name="automations_regen_limit_drive_only">Shift to Drive to set a limit.</string>
     <string name="automations_regen_limit_off">Off</string>
     <string name="automations_regen_limit_default">Default</string>
@@ -321,6 +380,10 @@
     <string name="commands_ha_delete_body">Taps bound to this webhook are removed too.</string>
     <string name="commands_ha_url_new">New webhook URL (optional)</string>
     <string name="commands_ha_url_keep">Leave the URL empty to keep the saved one.</string>
+    <string name="automations_remove_trigger">Remove trigger</string>
+    <string name="multitouch_choose_action">Choose action</string>
+    <string name="multitouch_fingers_label">Fingers</string>
+    <string name="multitouch_action_label">Action</string>
 
     <!-- Climate -->
     <string name="climate_title">Climate</string>
@@ -365,6 +428,8 @@
     <string name="battery_current">Current</string>
     <string name="battery_temp_min">Temp Min</string>
     <string name="battery_temp_max">Temp Max</string>
+    <string name="battery_power_charging">Charging %1$s</string>
+    <string name="battery_power_discharging">Discharging %1$s</string>
 
     <!-- BLE connection errors -->
     <string name="ble_dashkit_not_found">DashKit not found</string>
@@ -375,22 +440,28 @@
     <string name="ble_service_discovery_failed">Service discovery failed</string>
     <string name="ble_bluetooth_unavailable">Bluetooth not available</string>
     <string name="ble_scanner_unavailable">BLE scanner not available</string>
-    <string name="ble_missing_permission">Missing BLE permission</string>
+    <string name="ble_missing_permission">Nearby devices access is off for DashPilot. Allow it in Settings to connect to DashKit.</string>
+    <string name="ble_bluetooth_off">Bluetooth is off. Turn on Bluetooth to connect to DashKit.</string>
+    <string name="ble_open_settings">Open Settings</string>
+    <string name="ble_turn_on_bluetooth">Turn On Bluetooth</string>
     <string name="ble_scan_failed">Scan failed: %1$s</string>
     <string name="connection_discovery_cancelled">Discovery cancelled</string>
 
     <!-- Firmware update errors -->
-    <string name="fw_error_unreachable">Could not reach update server</string>
-    <string name="fw_error_integrity">Downloaded firmware failed integrity check</string>
+    <string name="fw_error_unreachable">Couldn\'t check for updates.</string>
+    <string name="fw_error_integrity">The downloaded update is damaged. Try again.</string>
+    <string name="fw_error_download_failed">Couldn\'t download the update. Check your internet connection and try again.</string>
     <string name="fw_error_download">Download failed: %1$s</string>
     <string name="fw_error_not_firmware">The selected file is not a DashKit firmware image</string>
     <string name="fw_error_read_file">Could not read the selected file</string>
-    <string name="ota_error_empty">Firmware file is empty</string>
+    <string name="ota_error_empty">The firmware file is empty.</string>
+    <string name="ota_error_rejected">DashKit didn\'t accept the update. Try again.</string>
+    <string name="ota_error_reboot_timeout">DashKit didn\'t reconnect after the update. Check that it has power.</string>
     <string name="ota_error_service_not_found">OTA service not found on device</string>
     <string name="ota_error_chars_not_found">OTA characteristics not found</string>
     <string name="ota_error_notify">Failed to enable OTA notifications</string>
     <string name="ota_error_write">Write failed (status %1$d)</string>
-    <string name="ota_error_disconnected">Disconnected unexpectedly</string>
+    <string name="ota_error_disconnected">The connection to DashKit was lost. Stay near DashKit and try again.</string>
     <string name="ota_error_device">Device reported error (0x%1$s)</string>
     <string name="navigation_commands">Commands</string>
     <string name="commands_category_doors">Doors</string>
@@ -406,6 +477,10 @@
     <string name="commands_category_collapse">Collapse category</string>
     <string name="commands_category_expanded">Expanded</string>
     <string name="commands_category_collapsed">Collapsed</string>
+    <plurals name="commands_category_count">
+        <item quantity="one">%d control</item>
+        <item quantity="other">%d controls</item>
+    </plurals>
     <string name="drive_start">Start driving</string>
     <string name="settings_auto_start_drive">Autostart</string>
     <string name="dashboard_gallery_preview">Preview</string>
@@ -421,4 +496,8 @@
     <string name="connection_status_connecting">Connecting…</string>
     <string name="connection_status_not_connected">Not connected</string>
     <string name="connection_status_failed">Connection failed — tap to retry</string>
+    <string name="connection_status_bluetooth_denied">Nearby devices access is off</string>
+    <string name="connection_status_bluetooth_off">Bluetooth is off</string>
+    <string name="dashboard_gallery_previews">Dashboard previews</string>
+    <string name="dashboard_gallery_state">%1$s, %2$d of %3$d</string>
 </resources>

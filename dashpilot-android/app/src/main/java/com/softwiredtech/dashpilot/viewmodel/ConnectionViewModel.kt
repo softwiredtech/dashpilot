@@ -17,6 +17,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.softwiredtech.dashpilot.datamodel.dash.DASH_PREFS_NAME
 import com.softwiredtech.dashpilot.datamodel.dash.getAutoStartDrive
+import com.softwiredtech.dashpilot.datamodel.dash.isOnboardingCompleted
+import com.softwiredtech.dashpilot.datamodel.dash.setOnboardingCompleted
 import com.softwiredtech.dashpilot.datamodel.dash.setAutoStartDrive
 import com.softwiredtech.dashpilot.navigation.AutoStartDriveGate
 import com.softwiredtech.dashpilot.datamodel.dash.CarState
@@ -70,6 +72,7 @@ import com.softwiredtech.dashpilot.ui.controls.controlById
 import com.softwiredtech.dashpilot.api.HomeAssistantWebhooks
 import com.softwiredtech.dashpilot.ui.homeAssistantResultText
 import android.widget.Toast
+import com.softwiredtech.dashpilot.datasource.BleIssue
 import com.softwiredtech.dashpilot.datasource.DataSourceType
 import com.softwiredtech.dashpilot.datasource.cacheForConnection
 import com.softwiredtech.dashpilot.datasource.ConnectionStatus
@@ -378,14 +381,29 @@ class ConnectionViewModel : ViewModel() {
     // menu). Restored on foreground instead of being overridden by discovery.
     private var userSelectedType: String? = null
 
-    // Briefly scan for an advertising DashKit and decide the launch route:
-    //  - found + bonded   -> auto-connect DashKit
-    //  - found + unbonded -> open onboarding (pair flow)
-    //  - not found / no permission -> default (stay disconnected)
+    // Decide the launch route:
+    //  - onboarding not completed -> open onboarding without touching
+    //    Bluetooth; its pairing page explains why Bluetooth is needed and
+    //    asks for the permission when the person taps "Pair device"
+    //  - otherwise briefly scan for an advertising DashKit:
+    //    found + bonded   -> auto-connect DashKit
+    //    found + unbonded -> open onboarding (pair flow)
+    //    not found / no permission -> default (stay disconnected)
     fun runStartupDiscovery(context: Context, hasBlePermission: Boolean) {
         if (startupDiscoveryStarted) return
         startupDiscoveryStarted = true
         val generation = ++discoveryGeneration
+
+        if (!isOnboardingCompleted(context)) {
+            // Onboarding used to open only for an unbonded DashKit nearby, so
+            // a phone that is already bonded counts as set up.
+            if (hasBlePermission && hasBondedDashKit(context)) {
+                setOnboardingCompleted(context, true)
+            } else {
+                _startupTarget.value = StartupTarget(StartupRoute.ONBOARDING_DASHKIT, generation)
+                return
+            }
+        }
 
         if (!hasBlePermission) {
             _startupTarget.value = StartupTarget(StartupRoute.DEFAULT, generation)
@@ -399,6 +417,15 @@ class ConnectionViewModel : ViewModel() {
             } ?: StartupRoute.DEFAULT
             _startupTarget.value = StartupTarget(route, generation)
         }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun hasBondedDashKit(context: Context): Boolean = try {
+        (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)
+            ?.adapter?.bondedDevices.orEmpty()
+            .any { it.name == DASHKIT_DEVICE_NAME }
+    } catch (e: SecurityException) {
+        false
     }
 
     @SuppressLint("MissingPermission")
@@ -486,7 +513,7 @@ class ConnectionViewModel : ViewModel() {
             if (gate != null) {
                 gate { connect(context, manualServerAddress, dataSourceType, userInitiated) }
             } else {
-                _connectionStatus.value = ConnectionStatus.Error(context.getString(R.string.ble_missing_permission))
+                onBluetoothPermissionDenied(context)
             }
             return
         }
@@ -702,6 +729,25 @@ class ConnectionViewModel : ViewModel() {
         _dashState.value = null
         _vehicleVin.value = null
         _hasAutoNavigatedToDashboard.value = false
+    }
+
+    /** The permission request was refused: say so and offer Settings,
+     * instead of leaving the tap without any response. */
+    fun onBluetoothPermissionDenied(context: Context) {
+        val current = _connectionStatus.value
+        if (current !is ConnectionStatus.Disconnected && current !is ConnectionStatus.Error) return
+        _connectionStatus.value = ConnectionStatus.Error(
+            context.getString(R.string.ble_missing_permission), BleIssue.PERMISSION_DENIED
+        )
+    }
+
+    /** Connect button on the DashKit tab. Drops the remnants of a failed or
+     * dropped session (an error, or the pairing-window drop) first. */
+    fun connectDashKit(context: Context) {
+        val current = _connectionStatus.value
+        if (current !is ConnectionStatus.Disconnected && current !is ConnectionStatus.Error) return
+        if (_bleManager.value != null) teardownConnection()
+        connect(context, "", DataSourceType.DASHKIT, userInitiated = true)
     }
 
     fun disconnect(context: Context) {

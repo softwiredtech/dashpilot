@@ -7,8 +7,15 @@ import com.softwiredtech.dashpilot.api.FirmwareUpdateRepository
 import com.softwiredtech.dashpilot.datamodel.dash.getCarModel
 import com.softwiredtech.dashpilot.datasource.DashKitBleManager
 import com.softwiredtech.dashpilot.util.SemVer
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import java.security.MessageDigest
 import com.softwiredtech.dashpilot.R
 
@@ -58,6 +65,11 @@ class FirmwareUpdateManager(
     val localFirmware: StateFlow<Boolean> = _localFirmware
     private var uploadingLocal = false
 
+    // Owns the download so it outlives the settings screen and Cancel Update
+    // can stop it.
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var installJob: Job? = null
+
     init {
         ota.onUploaded = {
             _localFirmware.value = uploadingLocal
@@ -98,8 +110,14 @@ class FirmwareUpdateManager(
      * Download the firmware described by [manifest], verify its SHA-256 if the
      * manifest provides one, then start the BLE upload. Progress is reported
      * via [downloadProgress] during download and [otaState] during upload.
+     * [cancel] stops the download too.
      */
-    suspend fun install(manifest: FirmwareManifest) {
+    fun install(manifest: FirmwareManifest) {
+        installJob?.cancel()
+        installJob = scope.launch { download(manifest) }
+    }
+
+    private suspend fun download(manifest: FirmwareManifest) {
         try {
             _downloadProgress.value = 0f
             val bytes = FirmwareUpdateRepository.downloadBinary(manifest.url) { p ->
@@ -111,15 +129,20 @@ class FirmwareUpdateManager(
             if (!expected.isNullOrEmpty()) {
                 val actual = sha256Hex(bytes)
                 if (actual != expected) {
+                    Log.e(TAG, "SHA-256 mismatch: expected $expected, got $actual")
                     _check.value = Check.Error(manager.context.getString(R.string.fw_error_integrity))
                     return
                 }
             }
             uploadingLocal = false
             ota.start(bytes)
+        } catch (e: CancellationException) {
+            // Cancel Update stops the download on purpose: nothing to report.
+            throw e
         } catch (e: Exception) {
+            Log.e(TAG, "Download failed", e)
             _downloadProgress.value = null
-            _check.value = Check.Error(manager.context.getString(R.string.fw_error_download, e.message))
+            _check.value = Check.Error(manager.context.getString(R.string.fw_error_download_failed))
         }
     }
 
@@ -131,11 +154,14 @@ class FirmwareUpdateManager(
     }
 
     fun cancel() {
+        installJob?.cancel()
+        installJob = null
         ota.cancel()
         _downloadProgress.value = null
     }
 
     fun dispose() {
+        scope.cancel()
         ota.cancel()
         versionReader.dispose()
     }

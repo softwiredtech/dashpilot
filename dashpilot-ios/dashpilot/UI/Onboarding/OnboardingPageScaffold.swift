@@ -33,6 +33,17 @@ struct OnboardingPageScaffold<Hero: View, Extra: View, Cta: View>: View {
     @ViewBuilder let cta: Cta
 
     var body: some View {
+        // Scrolls only when large text makes the page taller than the screen;
+        // the hero then keeps its own size above the text.
+        ViewThatFits(in: .vertical) {
+            page
+            ScrollView {
+                page
+            }
+        }
+    }
+
+    private var page: some View {
         VStack(spacing: 0) {
             ZStack {
                 hero
@@ -41,15 +52,16 @@ struct OnboardingPageScaffold<Hero: View, Extra: View, Cta: View>: View {
 
             Text(title)
                 .foregroundColor(OnboardingStyle.textPrimary)
-                .font(.system(size: OnboardingStyle.pageTitleSize, weight: .medium))
+                .dashFont(OnboardingStyle.pageTitleSize, weight: .medium)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 16)
+                .accessibilityAddTraits(.isHeader)
 
             Spacer().frame(height: 8)
 
             Text(subtitle)
                 .foregroundColor(OnboardingStyle.textSecondary)
-                .font(.system(size: OnboardingStyle.bodySize))
+                .dashFont(OnboardingStyle.bodySize)
                 .multilineTextAlignment(.center)
                 .lineSpacing(OnboardingStyle.bodySize * 0.5)
                 .padding(.horizontal, 16)
@@ -83,11 +95,14 @@ struct OnboardingPrimaryButton: View {
                         .tint(.black)
                 } else if let systemImage {
                     Image(systemName: systemImage)
-                        .font(.system(size: 15, weight: .medium))
+                        .dashFont(15, weight: .medium)
+                        .accessibilityHidden(true)
                 }
                 Text(label)
-                    .font(.system(size: 14, weight: .medium))
+                    .dashFont(14, weight: .medium)
+                    .multilineTextAlignment(.center)
             }
+            .padding(.horizontal, 16)
             .foregroundColor(.black)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 14)

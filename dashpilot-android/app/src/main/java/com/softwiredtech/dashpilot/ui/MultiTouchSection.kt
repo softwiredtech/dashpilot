@@ -2,12 +2,14 @@ package com.softwiredtech.dashpilot.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,6 +22,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,7 +32,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -43,6 +52,10 @@ import com.softwiredtech.dashpilot.ui.theme.DarkColors
 
 // Firmware MULTI_FINGER_MIN/MAX_FINGERS.
 private val FINGER_COUNTS = 3..5
+
+// A trigger row without an action yet. The firmware gets "none" for it, so a
+// new row arms nothing until the user picks an action.
+internal const val UNASSIGNED_CONTROL_ID = "none"
 
 @Composable
 internal fun MultiTouchSection(
@@ -90,7 +103,7 @@ internal fun MultiTouchSection(
         val nextFree = FINGER_COUNTS.firstOrNull { it !in usedCounts }
         if (nextFree != null) {
             AddTriggerButton(
-                onClick = { onSetFingerAction(nextFree, vehicleControls.first().id) }
+                onClick = { onSetFingerAction(nextFree, UNASSIGNED_CONTROL_ID) }
             )
         }
     }
@@ -107,38 +120,84 @@ private fun FingerActionRow(
     onRemove: () -> Unit
 ) {
     val actionOptions = vehicleControls.map { it.id } + haHooks.map { HomeAssistantWebhooks.controlId(it.id) }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(DarkColors.Surface, RoundedCornerShape(16.dp))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    val fingerPicker: @Composable () -> Unit = {
         DropdownPicker(
+            name = stringResource(R.string.multitouch_fingers_label),
             selectedLabel = fingers.toString(),
             options = fingerOptions,
             optionLabel = { it.toString() },
             onSelect = onFingerCountChange
         )
-        Spacer(modifier = Modifier.size(6.dp))
-        Text(text = stringResource(R.string.automations_fingers), color = DarkColors.TextMuted, fontSize = 14.sp)
-        Spacer(modifier = Modifier.size(10.dp))
-        Text(text = stringResource(R.string.automations_action), color = DarkColors.TextMuted, fontSize = 14.sp)
-        Spacer(modifier = Modifier.size(6.dp))
+    }
+    // The pickers say what they set, so TalkBack skips these two.
+    val fingersText: @Composable () -> Unit = {
+        Text(
+            text = stringResource(R.string.automations_fingers),
+            color = DarkColors.TextMuted,
+            fontSize = 14.sp,
+            modifier = Modifier.clearAndSetSemantics {}
+        )
+    }
+    val actionText: @Composable () -> Unit = {
+        Text(
+            text = stringResource(R.string.automations_action),
+            color = DarkColors.TextMuted,
+            fontSize = 14.sp,
+            modifier = Modifier.clearAndSetSemantics {}
+        )
+    }
+    val actionPicker: @Composable (Modifier) -> Unit = { modifier ->
         DropdownPicker(
-            selectedLabel = actionLabel(controlId, haHooks),
+            name = stringResource(R.string.multitouch_action_label),
+            selectedLabel = if (controlId == UNASSIGNED_CONTROL_ID) {
+                stringResource(R.string.multitouch_choose_action)
+            } else {
+                actionLabel(controlId, haHooks)
+            },
             options = actionOptions,
             optionLabel = { actionLabel(it, haHooks) },
             onSelect = onActionChange,
-            modifier = Modifier.weight(1f)
+            modifier = modifier
         )
+    }
+    val removeButton: @Composable () -> Unit = {
         IconButton(onClick = onRemove) {
             Icon(
                 imageVector = Icons.Rounded.Close,
-                contentDescription = stringResource(R.string.automations_remove),
+                contentDescription = stringResource(R.string.automations_remove_trigger),
                 tint = DarkColors.TextMuted,
                 modifier = Modifier.size(20.dp)
             )
+        }
+    }
+    val rowModifier = Modifier
+        .fillMaxWidth()
+        .background(DarkColors.Surface, RoundedCornerShape(16.dp))
+        .padding(horizontal = 12.dp, vertical = 10.dp)
+    // With large text one line can't hold it all, so the action gets a line
+    // of its own.
+    if (LocalDensity.current.fontScale >= 1.5f) {
+        Column(modifier = rowModifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                fingerPicker()
+                Spacer(modifier = Modifier.size(6.dp))
+                fingersText()
+                Spacer(modifier = Modifier.weight(1f))
+                removeButton()
+            }
+            actionText()
+            actionPicker(Modifier.fillMaxWidth())
+        }
+    } else {
+        Row(modifier = rowModifier, verticalAlignment = Alignment.CenterVertically) {
+            fingerPicker()
+            Spacer(modifier = Modifier.size(6.dp))
+            fingersText()
+            Spacer(modifier = Modifier.size(10.dp))
+            actionText()
+            Spacer(modifier = Modifier.size(6.dp))
+            actionPicker(Modifier.weight(1f))
+            removeButton()
         }
     }
 }
@@ -156,6 +215,8 @@ private fun actionLabel(controlId: String, haHooks: List<HomeAssistantWebhooks.H
 
 @Composable
 private fun <T> DropdownPicker(
+    // What the menu sets, for TalkBack: "Fingers, 3", "Action, Trunk".
+    name: String,
     selectedLabel: String,
     options: List<T>,
     optionLabel: @Composable (T) -> String,
@@ -166,9 +227,15 @@ private fun <T> DropdownPicker(
     Box(modifier = modifier) {
         Row(
             modifier = Modifier
+                // The chip stays compact; the touch target is 48 dp tall.
+                .minimumInteractiveComponentSize()
                 .clip(RoundedCornerShape(10.dp))
                 .background(DarkColors.Background)
-                .clickable { expanded = true }
+                .clickable(role = Role.DropdownList) { expanded = true }
+                .semantics {
+                    contentDescription = name
+                    stateDescription = selectedLabel
+                }
                 .padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -176,9 +243,11 @@ private fun <T> DropdownPicker(
                 text = selectedLabel,
                 color = Color.White,
                 fontSize = 15.sp,
-                maxLines = 1,
+                maxLines = if (LocalDensity.current.fontScale >= 1.5f) 2 else 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false)
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .clearAndSetSemantics {}
             )
             Icon(
                 imageVector = Icons.Rounded.ArrowDropDown,
@@ -205,14 +274,16 @@ private fun <T> DropdownPicker(
 private fun AddTriggerButton(onClick: () -> Unit) {
     Row(
         modifier = Modifier
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .padding(vertical = 8.dp, horizontal = 4.dp),
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
             imageVector = Icons.Rounded.Add,
-            contentDescription = stringResource(R.string.automations_add_trigger),
+            // The text next to it labels the button.
+            contentDescription = null,
             tint = AccentColor,
             modifier = Modifier.size(22.dp)
         )

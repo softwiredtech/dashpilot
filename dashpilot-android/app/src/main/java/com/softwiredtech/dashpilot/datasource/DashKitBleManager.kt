@@ -138,12 +138,18 @@ class DashKitBleManager(context: Context) {
     @Volatile
     private var pairingWindowUntilMs = 0L
 
+    // The same window end for the UI (elapsedRealtime ms): DashKit drops this
+    // phone for the window, so settings keep the pairing note on screen.
+    private val _pairingWindowEndsAtMs = MutableStateFlow<Long?>(null)
+    val pairingWindowEndsAtMs: StateFlow<Long?> = _pairingWindowEndsAtMs
+
     /**
      * Called after sending the enter-pairing command: the upcoming disconnect
      * is expected, and auto-reconnect stays paused for the window duration.
      */
     fun expectPairingWindowDrop() {
         pairingWindowUntilMs = android.os.SystemClock.elapsedRealtime() + PAIRING_WINDOW_MS
+        _pairingWindowEndsAtMs.value = pairingWindowUntilMs
     }
 
     // All timeout/retry scheduling (plus the post-bond discovery delay) runs on
@@ -205,7 +211,7 @@ class DashKitBleManager(context: Context) {
 
     // Retry after a short pause while attempts remain, otherwise publish an
     // error so the UI leaves "Connecting…" instead of hanging forever.
-    private fun retryOrFail(errorMessage: String) {
+    private fun retryOrFail(errorMessage: String, issue: BleIssue? = null) {
         if (userInitiatedDisconnect) return
         if (attemptCount < MAX_ATTEMPTS) {
             handler.postDelayed(retryRunnable, RETRY_DELAY_MS)
@@ -214,7 +220,7 @@ class DashKitBleManager(context: Context) {
         crashlytics.recordException(
             BleConnectionException("$errorMessage (after $attemptCount attempts)")
         )
-        _connectionState.value = ConnectionStatus.Error(errorMessage)
+        _connectionState.value = ConnectionStatus.Error(errorMessage, issue)
         forEachListener { it.onDisconnected() }
     }
 
@@ -363,13 +369,11 @@ class DashKitBleManager(context: Context) {
                     // An unbonded device at this point means the pairing itself
                     // did not stick — DashKit only accepts new phones while its
                     // pairing window is open.
-                    val message =
-                        if (g.device.bondState == BluetoothDevice.BOND_BONDED) {
-                            context.getString(R.string.ble_could_not_connect)
-                        } else {
-                            context.getString(R.string.ble_pairing_rejected)
-                        }
-                    retryOrFail(message)
+                    if (g.device.bondState == BluetoothDevice.BOND_BONDED) {
+                        retryOrFail(context.getString(R.string.ble_could_not_connect))
+                    } else {
+                        retryOrFail(context.getString(R.string.ble_pairing_rejected), BleIssue.PAIRING_REJECTED)
+                    }
                     return
                 }
                 if (!userInitiatedDisconnect) {
@@ -610,6 +614,12 @@ class DashKitBleManager(context: Context) {
             _connectionState.value = ConnectionStatus.Error(context.getString(R.string.ble_bluetooth_unavailable))
             return
         }
+        if (!adapter.isEnabled) {
+            Log.w(TAG, "Bluetooth is off")
+            _connectionState.value =
+                ConnectionStatus.Error(context.getString(R.string.ble_bluetooth_off), BleIssue.BLUETOOTH_OFF)
+            return
+        }
         val scanner = adapter.bluetoothLeScanner ?: run {
             Log.e(TAG, "BLE scanner not available")
             crashlytics.recordException(BleConnectionException("BLE scanner not available (Bluetooth off?)"))
@@ -636,7 +646,9 @@ class DashKitBleManager(context: Context) {
         } catch (e: SecurityException) {
             Log.e(TAG, "BLE scan failed — missing permission: ${e.message}")
             crashlytics.recordException(BleConnectionException("BLE scan failed — missing permission: ${e.message}"))
-            _connectionState.value = ConnectionStatus.Error(context.getString(R.string.ble_missing_permission))
+            _connectionState.value = ConnectionStatus.Error(
+                context.getString(R.string.ble_missing_permission), BleIssue.PERMISSION_DENIED
+            )
         } catch (e: Exception) {
             Log.e(TAG, "BLE scan failed: ${e.message}")
             crashlytics.recordException(BleConnectionException("BLE scan failed: ${e.message}"))

@@ -44,6 +44,17 @@ enum DashKitGatt {
     static let otaStatusCharacteristic = CBUUID(string: "CADA0103-CA00-B1E0-B0D6-C000AA0100A1")
 }
 
+/// Causes of a DashKit error the person can fix, so screens can offer the
+/// matching action instead of a dead-end message.
+enum DashKitBleIssue: Equatable {
+    /// Bluetooth access is denied or restricted for DashPilot.
+    case unauthorized
+    /// Bluetooth is turned off.
+    case poweredOff
+    /// DashKit refuses this phone's pairing.
+    case pairingRejected
+}
+
 /// CoreBluetooth port of the Android `DashKitBleManager`: scans for the
 /// advertised "DashKit" name, connects, discovers services and fans GATT events
 /// out to registered listeners. Handles retry with timeouts while connecting
@@ -83,6 +94,13 @@ final class DashKitBleManager: NSObject {
     /// Invoked on the main queue after every state change (the
     /// ConnectionViewModel uses this to surface BLE errors).
     @ObservationIgnored var onStateChange: ((ConnectionStatus) -> Void)?
+
+    /// Fixable cause of the current `.error` state, if there is one.
+    private(set) var issue: DashKitBleIssue?
+
+    /// End of the pairing window this phone opened. DashKit drops this phone
+    /// for the window, so settings use this to keep the note on screen.
+    private(set) var pairingWindowEndsAt: Date?
 
     /// Authoritative state; only touched on `queue`.
     private var state: ConnectionStatus = .disconnected
@@ -124,6 +142,9 @@ final class DashKitBleManager: NSObject {
     func expectPairingWindowDrop() {
         queue.async { [self] in
             pairingWindowUntil = ProcessInfo.processInfo.systemUptime + Self.pairingWindow
+        }
+        DispatchQueue.main.async {
+            self.pairingWindowEndsAt = Date().addingTimeInterval(Self.pairingWindow)
         }
     }
 
@@ -236,10 +257,11 @@ final class DashKitBleManager: NSObject {
 
     // MARK: - Internals (all on `queue`)
 
-    private func setState(_ newState: ConnectionStatus) {
+    private func setState(_ newState: ConnectionStatus, issue: DashKitBleIssue? = nil) {
         state = newState
         // @Observable mutation observed by SwiftUI — hop to the main queue.
         DispatchQueue.main.async {
+            self.issue = issue
             self.connectionState = newState
             self.onStateChange?(newState)
         }
@@ -333,13 +355,21 @@ extension DashKitBleManager: CBCentralManagerDelegate {
         case .poweredOn:
             if scanPendingPowerOn {
                 scanPendingPowerOn = false
+                // Bluetooth was turned on (or allowed) after the error was
+                // shown: pick the connection up again without a retry tap.
+                if case .error = state {
+                    attemptCount = 0
+                    setState(.connecting)
+                }
                 startScan()
             }
         case .unauthorized:
-            setState(.error(String(localized: "Bluetooth permission denied")))
+            setState(.error(String(localized: "Bluetooth access is off for DashPilot. Allow it in Settings to connect to DashKit.")),
+                     issue: .unauthorized)
         case .poweredOff:
             if state == .connecting {
-                setState(.error(String(localized: "Bluetooth is off")))
+                setState(.error(String(localized: "Bluetooth is off. Turn on Bluetooth in Control Center or Settings.")),
+                         issue: .poweredOff)
             }
         default:
             break
@@ -439,7 +469,8 @@ extension DashKitBleManager: CBCentralManagerDelegate {
             // rejecting this phone's pairing. iOS cannot delete a bond
             // programmatically, so stop flapping and tell the user what to do.
             print("[DashKitBleManager] repeated drops right after connect; giving up")
-            setState(.error(String(localized: "DashKit rejected this phone's pairing. If DashKit is paired with another phone, open \"Pair a new device\" in its DashPilot settings and try again. If this phone was paired before, forget \"DashKit\" in Settings > Bluetooth first.")))
+            setState(.error(String(localized: "DashKit rejected this phone's pairing. If DashKit is paired with another phone, open \"Pair a new device\" in its DashPilot settings and try again. If this phone was paired before, forget \"DashKit\" in Settings > Bluetooth first.")),
+                     issue: .pairingRejected)
             forEachListener { $0.onDisconnected() }
             return
         }

@@ -91,6 +91,7 @@ final class FirmwareUpdateManager {
     private static let localFirmwareKey = "dashkit_local_firmware_installed"
     private static let espImageMagic: UInt8 = 0xE9
     @ObservationIgnored private var uploadingLocal = false
+    @ObservationIgnored private var installTask: Task<Void, Never>?
 
     var otaState: OtaState { ota.state }
     var installedVersion: String? { versionReader.version }
@@ -136,7 +137,7 @@ final class FirmwareUpdateManager {
     private func runCheck() async {
         check = .checking
         guard let manifest = await FirmwareUpdateRepository.fetchManifest(for: DisplaySettings.carModel) else {
-            check = .error(String(localized: "Could not reach update server"))
+            check = .error(String(localized: "Couldn't check for updates."))
             return
         }
         var current = installedVersion
@@ -152,25 +153,39 @@ final class FirmwareUpdateManager {
     }
 
     /// Download the firmware described by `manifest`, verify its SHA-256 if
-    /// the manifest provides one, then start the BLE upload.
+    /// the manifest provides one, then start the BLE upload. `cancel()` stops
+    /// the download too.
     @MainActor
-    func install(_ manifest: FirmwareManifest) async {
+    func install(_ manifest: FirmwareManifest) {
+        installTask?.cancel()
+        installTask = Task { await download(manifest) }
+    }
+
+    @MainActor
+    private func download(_ manifest: FirmwareManifest) async {
         downloading = true
-        defer { downloading = false }
+        // A cancelled download already cleared the flag, and a new one may
+        // have set it again since.
+        defer { if !Task.isCancelled { downloading = false } }
         do {
             let bytes = try await FirmwareUpdateRepository.downloadBinary(manifest.url)
+            guard !Task.isCancelled else { return }
             if let expected = manifest.sha256?.trimmingCharacters(in: .whitespaces).lowercased(),
                !expected.isEmpty {
                 let actual = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
                 guard actual == expected else {
-                    check = .error(String(localized: "Downloaded firmware failed integrity check"))
+                    print("[FwUpdateManager] SHA-256 mismatch: expected \(expected), got \(actual)")
+                    check = .error(String(localized: "The downloaded update is damaged. Try again."))
                     return
                 }
             }
             uploadingLocal = false
             ota.start(firmware: bytes)
         } catch {
-            check = .error(String(localized: "Download failed: \(error.localizedDescription)"))
+            // Cancel Update stops the download on purpose: nothing to report.
+            guard !Task.isCancelled else { return }
+            print("[FwUpdateManager] download failed: \(error.localizedDescription)")
+            check = .error(String(localized: "Couldn't download the update. Check your internet connection and try again."))
         }
     }
 
@@ -183,10 +198,14 @@ final class FirmwareUpdateManager {
     }
 
     func cancel() {
+        installTask?.cancel()
+        installTask = nil
+        downloading = false
         ota.cancel()
     }
 
     func dispose() {
+        installTask?.cancel()
         ota.cancel()
         versionReader.dispose()
     }

@@ -105,10 +105,9 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestMultiplePermissions()
     ) { _ ->
         val granted = hasBluetoothPermission()
-        connectionVM.runStartupDiscovery(this, granted)
         val action = pendingBleAction
         pendingBleAction = null
-        if (granted) action?.invoke()
+        if (granted) action?.invoke() else connectionVM.onBluetoothPermissionDenied(this)
     }
 
     private fun ensureBluetoothPermission(onGranted: () -> Unit) {
@@ -126,7 +125,6 @@ class MainActivity : ComponentActivity() {
         if (hasLocationPermission()) {
             speedCameraVM.startUpdating(this)
         }
-        connectionVM.runStartupDiscovery(this, hasBluetoothPermission())
     }
 
     private fun loadDashboardManifests() {
@@ -153,19 +151,15 @@ class MainActivity : ComponentActivity() {
 
         connectionVM.bindSpeedCamera(speedCameraVM.nearestApproachingCamera)
 
-        val bleGranted = hasBluetoothPermission()
-        if (bleGranted) {
-            connectionVM.runStartupDiscovery(this, true)
-        }
+        // Bluetooth is not requested at launch: onboarding explains it and
+        // asks on its pairing page, and later connects ask through
+        // blePermissionGate. Discovery only scans once it was granted.
+        connectionVM.runStartupDiscovery(this, hasBluetoothPermission())
 
         val startupPermissions = buildList {
             if (!hasLocationPermission()) {
                 add(Manifest.permission.ACCESS_FINE_LOCATION)
                 add(Manifest.permission.ACCESS_COARSE_LOCATION)
-            }
-            if (!bleGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                add(Manifest.permission.BLUETOOTH_CONNECT)
-                add(Manifest.permission.BLUETOOTH_SCAN)
             }
         }
         if (startupPermissions.isEmpty()) {
@@ -427,6 +421,10 @@ class MainActivity : ComponentActivity() {
                                 BatteryScreen(
                                     dashState = dashStateFlow,
                                     bleManager = manager,
+                                    connectionStatus = connectionStatus,
+                                    onConnect = {
+                                        connectionVM.connect(context, "", DataSourceType.DASHKIT, userInitiated = true)
+                                    },
                                     onBack = { navController.popBackStack() }
                                 )
                             }
@@ -444,6 +442,10 @@ class MainActivity : ComponentActivity() {
                                     },
                                     acSwing = acSwing,
                                     onAcSwingChange = { connectionVM.updateAcSwing(context, it) },
+                                    connectionStatus = connectionStatus,
+                                    onConnect = {
+                                        connectionVM.connect(context, "", DataSourceType.DASHKIT, userInitiated = true)
+                                    },
                                     onBack = { navController.popBackStack() }
                                 )
                             }
@@ -528,6 +530,8 @@ class MainActivity : ComponentActivity() {
                                 val settingsSourceType by connectionVM.activeSourceType.collectAsState()
                                 SettingsScreen(
                                     isRoot = true,
+                                    connectionStatus = connectionStatus,
+                                    onConnectDashKit = { connectionVM.connectDashKit(context) },
                                     autoStartDrive = autoStartDrive,
                                     onAutoStartDriveChange = { connectionVM.updateAutoStartDrive(context, it) },
                                     onBack = { navController.popBackStack() },
@@ -550,7 +554,6 @@ class MainActivity : ComponentActivity() {
                                     },
                                     carModel = carModel,
                                     onCarModelChanged = { connectionVM.updateCarModel(context, it) },
-                                    connectionStatus = connectionStatus,
                                     activeSourceType = settingsSourceType,
                                     onConnect = { serverAddress, dataSourceType ->
                                         connectionVM.connect(

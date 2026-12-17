@@ -99,6 +99,8 @@ struct DevicePuck: View {
         }
         .onAppear { syncAnimations() }
         .onChange(of: state) { _, _ in syncAnimations() }
+        // Decorative: the page title says the same.
+        .accessibilityHidden(true)
     }
 
     private var ledColor: Color {

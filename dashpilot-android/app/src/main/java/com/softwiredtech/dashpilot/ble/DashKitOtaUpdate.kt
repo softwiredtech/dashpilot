@@ -5,6 +5,8 @@ import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothGattDescriptor
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import com.softwiredtech.dashpilot.datasource.ConnectionStatus
 import com.softwiredtech.dashpilot.datasource.DashKitBleManager
@@ -35,6 +37,12 @@ class DashKitOtaUpdate(
         private val OTA_STATUS_UUID = UUID.fromString("CADA0103-CA00-B1E0-B0D6-C000AA0100A1")
         private val CCCD_UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
         private const val PING_INTERVAL_MS = 15_000L
+
+        // How long to wait for DashKit to come back after the update. A
+        // reboot takes a few seconds and the manager's reconnect gives up
+        // after about 50 s (3 scans of 15 s plus retry pauses), so past this
+        // DashKit is not coming back on its own.
+        private const val REBOOT_TIMEOUT_MS = 90_000L
     }
 
     private val _state = MutableStateFlow<OtaState>(OtaState.Idle)
@@ -52,6 +60,29 @@ class DashKitOtaUpdate(
     private var pingInFlight = false
     @Volatile
     private var uploadFinished = false
+
+    private val handler = Handler(Looper.getMainLooper())
+
+    private val rebootTimeoutRunnable = Runnable {
+        if (_state.value !is OtaState.Rebooting) return@Runnable
+        Log.w(TAG, "DashKit did not reconnect within ${REBOOT_TIMEOUT_MS / 1000} s after the update")
+        manager.removeGattListener(this)
+        uploadFinished = false
+        _state.value = OtaState.Error(manager.context.getString(R.string.ota_error_reboot_timeout))
+    }
+
+    private fun enterRebooting() {
+        _state.value = OtaState.Rebooting
+        handler.removeCallbacks(rebootTimeoutRunnable)
+        handler.postDelayed(rebootTimeoutRunnable, REBOOT_TIMEOUT_MS)
+    }
+
+    // Any refusal from DashKit's side shows one plain message; the details
+    // go to the log.
+    private fun failRejected(detail: String) {
+        Log.e(TAG, detail)
+        _state.value = OtaState.Error(manager.context.getString(R.string.ota_error_rejected))
+    }
 
     fun start(fw: ByteArray) {
         if (fw.isEmpty()) {
@@ -85,6 +116,7 @@ class DashKitOtaUpdate(
         controlChar = null
         pingInFlight = false
         uploadFinished = false
+        handler.removeCallbacks(rebootTimeoutRunnable)
         _state.value = OtaState.Idle
     }
 
@@ -92,16 +124,19 @@ class DashKitOtaUpdate(
         if (_state.value is OtaState.Rebooting) {
             // The DashKit came back on the new firmware: the update is done.
             manager.removeGattListener(this)
+            handler.removeCallbacks(rebootTimeoutRunnable)
             _state.value = OtaState.Idle
             return
         }
+        // A reconnect after a failed upload: nothing to send.
+        if (firmware == null) return
         setupOtaService(gatt)
     }
 
     private fun setupOtaService(g: BluetoothGatt) {
         val service = g.getService(OTA_SERVICE_UUID)
         if (service == null) {
-            _state.value = OtaState.Error(manager.context.getString(R.string.ota_error_service_not_found))
+            failRejected("OTA service not found on device")
             return
         }
 
@@ -110,7 +145,7 @@ class DashKitOtaUpdate(
         statusChar = service.getCharacteristic(OTA_STATUS_UUID)
 
         if (ctrlChar == null || dataChar == null || statusChar == null) {
-            _state.value = OtaState.Error(manager.context.getString(R.string.ota_error_chars_not_found))
+            failRejected("OTA characteristics not found")
             return
         }
         controlChar = g.getService(VehicleControl.SERVICE_UUID)
@@ -135,7 +170,7 @@ class DashKitOtaUpdate(
         // Only handle OTA status descriptor
         if (descriptor.characteristic?.uuid != OTA_STATUS_UUID) return
         if (status != BluetoothGatt.GATT_SUCCESS) {
-            _state.value = OtaState.Error(manager.context.getString(R.string.ota_error_notify))
+            failRejected("Failed to enable OTA notifications (status $status)")
             return
         }
         sendBeginCommand(gatt)
@@ -162,7 +197,7 @@ class DashKitOtaUpdate(
             return
         }
         if (status != BluetoothGatt.GATT_SUCCESS) {
-            _state.value = OtaState.Error(manager.context.getString(R.string.ota_error_write, status))
+            failRejected("Write failed (status $status)")
             return
         }
         val fw = firmware
@@ -178,9 +213,12 @@ class DashKitOtaUpdate(
         // reconnect's onServicesReady can clear the completed state.
         if (uploadFinished && currentState !is OtaState.Rebooting) {
             Log.d(TAG, "Link dropped after the last chunk; treating as reboot")
-            _state.value = OtaState.Rebooting
+            enterRebooting()
             onUploaded?.invoke()
-        } else if (currentState !is OtaState.Rebooting && currentState !is OtaState.Idle) {
+        } else if (currentState !is OtaState.Rebooting && currentState !is OtaState.Idle &&
+            currentState !is OtaState.Error
+        ) {
+            Log.w(TAG, "Disconnected during the update")
             _state.value = OtaState.Error(manager.context.getString(R.string.ota_error_disconnected))
         }
         manager.suppressPings = false
@@ -262,15 +300,14 @@ class DashKitOtaUpdate(
             }
             0x02 -> {
                 Log.d(TAG, "OTA complete, device rebooting")
-                _state.value = OtaState.Rebooting
+                enterRebooting()
                 manager.suppressPings = false
                 firmware = null
                 onUploaded?.invoke()
             }
             0xFF -> {
                 val errCode = if (value.size > 1) value[1].toInt() and 0xFF else 0
-                Log.e(TAG, "OTA error from device: 0x${errCode.toString(16)}")
-                _state.value = OtaState.Error(manager.context.getString(R.string.ota_error_device, errCode.toString(16)))
+                failRejected("OTA error from device: 0x${errCode.toString(16)}")
                 manager.removeGattListener(this)
                 manager.suppressPings = false
                 uploadFinished = false

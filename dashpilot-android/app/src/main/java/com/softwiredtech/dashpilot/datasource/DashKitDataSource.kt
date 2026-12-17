@@ -41,6 +41,7 @@ class DashKitDataSource(
     }
 
     private var currentState = CarState()
+    private var packTempSeen = false
 
     override fun connect(address: String) {
         manager.addGattListener(this)
@@ -97,7 +98,9 @@ class DashKitDataSource(
         if (payload.isEmpty()) return
         val packet = parseCanPacket(payload, ::onStatusFrame)
         if (packet.count > 0) {
-            currentState = decoder.decodePacket(packet) ?: return
+            if (!packTempSeen) packTempSeen = packet.hasPackTempFrame()
+            val decoded = decoder.decodePacket(packet) ?: return
+            currentState = if (packTempSeen) decoded.copy(packTempAvailable = true) else decoded
         }
         _incoming.tryEmit(currentState)
     }

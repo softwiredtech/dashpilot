@@ -8,6 +8,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.clickable
 import java.text.NumberFormat
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.heightIn
@@ -36,6 +46,7 @@ import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -51,6 +62,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -108,10 +120,11 @@ fun AutomationsScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 24.dp)
         ) {
-            if (!isRoot) {
-                ScreenHeader(onBack = onBack)
-                Spacer(modifier = Modifier.height(24.dp))
-            }
+            ScreenHeader(
+                title = stringResource(R.string.home_automations),
+                onBack = if (isRoot) null else onBack
+            )
+            Spacer(modifier = Modifier.height(24.dp))
 
             SectionLabel(stringResource(R.string.automations_section_wipers))
             Spacer(modifier = Modifier.height(8.dp))
@@ -204,7 +217,9 @@ internal fun SectionLabel(text: String) {
         color = DarkColors.TextMuted,
         fontSize = 13.sp,
         fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.padding(start = 4.dp)
+        modifier = Modifier
+            .padding(start = 4.dp)
+            .semantics { heading() }
     )
 }
 
@@ -220,7 +235,8 @@ internal fun NumberPickerFooter(
     var showPicker by remember { mutableStateOf(false) }
     val choices = remember(range, step) { (range step step).toList() }
 
-    Spacer(modifier = Modifier.height(10.dp))
+    // 4 dp plus the taller touch target keeps the chip where it was.
+    Spacer(modifier = Modifier.height(4.dp))
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
@@ -229,17 +245,32 @@ internal fun NumberPickerFooter(
             text = label,
             color = DarkColors.TextMuted,
             fontSize = 14.sp,
-            modifier = Modifier.weight(1f)
+            // The picker button reads it as its label.
+            modifier = Modifier
+                .weight(1f)
+                .clearAndSetSemantics {}
         )
         Row(
             modifier = Modifier
+                // The chip stays compact; the touch target is 48 dp tall.
+                .minimumInteractiveComponentSize()
                 .clip(RoundedCornerShape(10.dp))
                 .background(DarkColors.Background)
-                .clickable { showPicker = true }
+                .clickable(role = Role.Button) { showPicker = true }
+                // "Stop after, 5 min".
+                .semantics {
+                    contentDescription = label
+                    stateDescription = "$value $unit"
+                }
                 .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(text = "$value $unit", color = Color.White, fontSize = 15.sp)
+            Text(
+                text = "$value $unit",
+                color = Color.White,
+                fontSize = 15.sp,
+                modifier = Modifier.clearAndSetSemantics {}
+            )
             Icon(
                 imageVector = Icons.Rounded.ArrowDropDown,
                 contentDescription = null,
@@ -407,48 +438,80 @@ internal fun SegmentedSelector(
     containerColor: Color = DarkColors.Background,
     enabled: Boolean = true
 ) {
-    Row(
-        modifier = modifier
+    // Segments side by side while every label fits on one line; with large
+    // text they stack, full width, so no label gets cut off.
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val measurer = rememberTextMeasurer()
+        val style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        val segmentWidth = with(LocalDensity.current) {
+            (maxWidth - 6.dp - 3.dp * (options.size - 1)).toPx() / options.size
+        }
+        val labelsFit = !constraints.hasBoundedWidth || options.all {
+            measurer.measure(it, style, maxLines = 1).size.width <= segmentWidth
+        }
+        val containerModifier = Modifier
             .fillMaxWidth()
             .alpha(if (enabled) 1f else 0.4f)
             .clip(RoundedCornerShape(10.dp))
             .background(containerColor)
             .padding(3.dp)
-            .selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(3.dp)
-    ) {
-        options.forEachIndexed { index, option ->
-            val isSelected = index == selected
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(8.dp))
-                    // Disabled, the selection turns gray like a system control.
-                    .background(
-                        when {
-                            !isSelected -> Color.Transparent
-                            enabled -> AccentColor
-                            else -> Color.White.copy(alpha = 0.16f)
-                        }
-                    )
-                    .selectable(selected = isSelected, enabled = enabled, role = Role.RadioButton) { onSelect(index) }
-                    .padding(vertical = 8.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = option,
-                    // Dark text on the accent: white on it is only 2.4:1.
-                    color = when {
-                        !isSelected -> DarkColors.TextMuted
-                        enabled -> DarkColors.Background
-                        else -> Color.White
-                    },
-                    fontSize = 14.sp,
-                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                    maxLines = 1
-                )
+            .selectableGroup()
+        if (labelsFit) {
+            Row(containerModifier, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                options.forEachIndexed { index, option ->
+                    Segment(option, index == selected, enabled, Modifier.weight(1f), maxLines = 1) { onSelect(index) }
+                }
+            }
+        } else {
+            Column(containerModifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                options.forEachIndexed { index, option ->
+                    Segment(option, index == selected, enabled, Modifier.fillMaxWidth(), maxLines = Int.MAX_VALUE) {
+                        onSelect(index)
+                    }
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun Segment(
+    option: String,
+    isSelected: Boolean,
+    enabled: Boolean,
+    modifier: Modifier,
+    maxLines: Int,
+    onSelect: () -> Unit
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            // Disabled, the selection turns gray like a system control.
+            .background(
+                when {
+                    !isSelected -> Color.Transparent
+                    enabled -> AccentColor
+                    else -> Color.White.copy(alpha = 0.16f)
+                }
+            )
+            .selectable(selected = isSelected, enabled = enabled, role = Role.RadioButton, onClick = onSelect)
+            // At least 48 dp tall: the whole segment takes the tap.
+            .heightIn(min = 48.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = option,
+            // Dark text on the accent: white on it is only 2.4:1.
+            color = when {
+                !isSelected -> DarkColors.TextMuted
+                enabled -> DarkColors.Background
+                else -> Color.White
+            },
+            fontSize = 14.sp,
+            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+            textAlign = TextAlign.Center,
+            maxLines = maxLines
+        )
     }
 }
 
@@ -467,12 +530,18 @@ internal fun AutomationRow(
             .background(DarkColors.Surface, RoundedCornerShape(16.dp))
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
+        // One element for TalkBack: a switch named by the title and
+        // subtitle, or the title and subtitle above the footer's controls.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                // No clickable without a toggle: even disabled, it takes the press,
-                // so a long press on the row (Pin to Drive) would never arrive.
-                .then(if (onToggle != null) Modifier.clickable { onToggle() } else Modifier),
+                .then(
+                    if (onToggle != null) {
+                        Modifier.toggleable(value = checked, role = Role.Switch, onValueChange = { onToggle() })
+                    } else {
+                        Modifier.semantics(mergeDescendants = true) {}
+                    }
+                ),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
@@ -509,9 +578,12 @@ internal fun AutomationRow(
                 }
             }
             if (onToggle != null) {
+                // The row handles the toggle.
                 Switch(
                     checked = checked,
-                    onCheckedChange = { onToggle() },
+                    onCheckedChange = null,
+                    // Keeps the row as tall as with an interactive switch.
+                    modifier = Modifier.minimumInteractiveComponentSize(),
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = Color.White,
                         checkedTrackColor = AccentColor,

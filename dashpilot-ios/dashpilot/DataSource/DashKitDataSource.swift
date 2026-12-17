@@ -24,6 +24,8 @@ final class DashKitDataSource: IDataSource {
     private var decoder: UnsafeMutableRawPointer?
     private let decoderLock = NSLock()
     private var lastEmit: TimeInterval = 0
+    /// Guarded by `decoderLock`, like the decoder it describes.
+    private var packTempSeen = false
 
     init(manager: DashKitBleManager, vehicleType: String = "dashkit", dbcResource: String = "bus_1_tesla_vehicle") {
         self.manager = manager
@@ -80,6 +82,12 @@ final class DashKitDataSource: IDataSource {
     /// DashKit refuses a selection. Firmware before 0.3.3-rc6 sends only data[0].
     private static let statusRegenLimitId: UInt32 = 0x7DA
 
+    /// BMS_bmbMinMax on the vehicle bus carries the pack min/max temperatures
+    /// on mux 0 (bits 0-1 of byte 0), in both Tesla DBCs. The decoder reports
+    /// 0 until then, which is also a real reading, so remember whether one came.
+    private static let vehicleBus = 1
+    private static let bmsBmbMinMaxId: UInt32 = 0x332
+
     /// The firmware is the source of truth for the regen limit. Its report
     /// also covers changes from a multi-finger tap on the car screen.
     private func handleStatusFrame(_ addr: UInt32, _ data: [UInt8]) {
@@ -135,6 +143,9 @@ final class DashKitDataSource: IDataSource {
                 offset += len
                 continue
             }
+            if bus == Self.vehicleBus, addr == Self.bmsBmbMinMaxId, len > 0, bytes[offset] & 0x3 == 0 {
+                packTempSeen = true
+            }
             bytes[offset..<(offset + len)].withUnsafeBufferPointer { buf in
                 bridge_add_can_frame(decoder, Int32(bus), addr, buf.baseAddress, Int32(len))
             }
@@ -147,7 +158,9 @@ final class DashKitDataSource: IDataSource {
         let now = ProcessInfo.processInfo.systemUptime
         guard now - lastEmit >= Self.emitInterval else { return }
         lastEmit = now
-        continuation?.yield(CarState(from: state))
+        var carState = CarState(from: state)
+        carState.packTempAvailable = packTempSeen
+        continuation?.yield(carState)
     }
 }
 

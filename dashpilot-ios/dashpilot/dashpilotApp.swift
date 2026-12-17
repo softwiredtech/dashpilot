@@ -11,6 +11,8 @@ import SwiftUI
 struct dashpilotApp: App {
 
     @Environment(\.scenePhase) private var scenePhase
+    // Lets the driving dashboard hold its orientation (see OrientationLock).
+    @UIApplicationDelegateAdaptor(OrientationLockAppDelegate.self) private var orientationLockDelegate
 
     @State private var connectionVM = ConnectionViewModel()
     @State private var navigationPath = NavigationPath()
@@ -267,6 +269,14 @@ private struct AppNavigationBar: View {
     private let icons = ["car.fill", "slider.horizontal.3", "sparkles", "gearshape.fill"]
 
     var body: some View {
+        bar
+            // VoiceOver reads it as a tab bar ("Tab, 1 of 4").
+            .accessibilityElement(children: .contain)
+            .accessibilityAddTraits(.isTabBar)
+    }
+
+    @ViewBuilder
+    private var bar: some View {
         if axis == .horizontal {
             HStack(spacing: 0) { items }
                 .padding(.horizontal, 8)
@@ -302,6 +312,8 @@ private struct AppNavigationBar: View {
                     Image(systemName: icons[index])
                         .font(.system(size: 18))
                         .frame(width: 52, height: 30)
+                        // The label names the tab; the symbol name is noise.
+                        .accessibilityHidden(true)
                         .background {
                             if selection == index {
                                 Capsule().fill(Color.dashAccent.opacity(0.14))
@@ -317,7 +329,14 @@ private struct AppNavigationBar: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(Text(labels[index]))
             .accessibilityAddTraits(selection == index ? .isSelected : [])
+            // Like the system tab bar: a long press shows the item enlarged at
+            // accessibility text sizes, instead of growing the bar.
+            .accessibilityShowsLargeContentViewer {
+                Image(systemName: icons[index])
+                Text(labels[index])
+            }
         }
     }
 }

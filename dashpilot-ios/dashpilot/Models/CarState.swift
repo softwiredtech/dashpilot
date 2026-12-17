@@ -27,6 +27,9 @@ struct CarState: Codable {
     var packCurrent: Float = 0
     var packTMin: Float = 0
     var packTMax: Float = 0
+    /// Set once a pack temperature was actually received; 0 °C is a real
+    /// reading in winter, so 0 alone can't mean "no value".
+    var packTempAvailable: Bool = false
     var odometer: Float = 0
     var acTemp: Float = 0
     var acTempRight: Float = 0
@@ -156,8 +159,9 @@ struct CarState: Codable {
     func toImperial() -> CarState {
         var c = self
         c.odometer = odometer * Self.kmToMiles
-        c.packTMin = packTMin != 0 ? packTMin * 1.8 + 32 : 0
-        c.packTMax = packTMax != 0 ? packTMax * 1.8 + 32 : 0
+        c.packTMin = packTempAvailable ? packTMin * 1.8 + 32 : 0
+        c.packTMax = packTempAvailable ? packTMax * 1.8 + 32 : 0
+        // A setpoint is never below 15 °C, so 0 still means "none" here.
         c.acTemp = acTemp != 0 ? acTemp * 1.8 + 32 : 0
         c.acTempRight = acTempRight != 0 ? acTempRight * 1.8 + 32 : 0
         if Self.speedLimitSignsInKm() {
@@ -191,6 +195,8 @@ struct CarState: Codable {
         packCurrent          = try c.decodeIfPresent(Float.self, forKey: .packCurrent)          ?? 0
         packTMin             = try c.decodeIfPresent(Float.self, forKey: .packTMin)             ?? 0
         packTMax             = try c.decodeIfPresent(Float.self, forKey: .packTMax)             ?? 0
+        packTempAvailable    = try c.decodeIfPresent(Bool.self, forKey: .packTempAvailable)
+            ?? (c.contains(.packTMin) || c.contains(.packTMax))
         odometer             = try c.decodeIfPresent(Float.self, forKey: .odometer)             ?? 0
         acTemp               = try c.decodeIfPresent(Float.self, forKey: .acTemp)               ?? 0
         acTempRight          = try c.decodeIfPresent(Float.self, forKey: .acTempRight)          ?? 0

@@ -2,7 +2,12 @@ import SwiftUI
 
 struct DashboardSelectionView: View {
 
-    private let columns = [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)]
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// Two columns; one with accessibility text sizes, so names fit.
+    private var columns: [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: 16), count: dynamicTypeSize.isAccessibilitySize ? 1 : 2)
+    }
 
     var body: some View {
         ZStack {
@@ -31,7 +36,8 @@ struct DashboardSelectionView: View {
             .padding(.horizontal, 32)
             .padding(.vertical, 48)
         }
-        .navigationBarHidden(true)
+        .navigationTitle("Dashboard")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -48,6 +54,7 @@ private struct DashboardCard: View {
                         Image(name)
                             .resizable()
                             .scaledToFill()
+                            .accessibilityHidden(true)
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 12))
@@ -56,7 +63,7 @@ private struct DashboardCard: View {
 
             Text(dashboard.name)
                 .foregroundColor(.white)
-                .font(.system(size: 14, weight: .medium))
+                .dashFont(14, weight: .medium)
         }
         .padding(12)
         .background(Color(white: 0.1))

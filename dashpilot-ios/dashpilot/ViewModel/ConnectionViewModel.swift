@@ -1,4 +1,5 @@
 import Foundation
+import CoreBluetooth
 import Observation
 import UIKit
 
@@ -10,13 +11,21 @@ final class ConnectionViewModel {
     /// whether the DashKit is already paired).
     static let onboardingCompletedKey = "dashkitOnboardingCompleted"
 
-    /// Set when the launch scan finds a DashKit but onboarding has not been
-    /// completed yet (or when the user replays onboarding from Settings).
+    /// Set at launch while onboarding has not been completed yet (or when the
+    /// user replays onboarding from Settings).
     /// The app root observes it to present the onboarding cover; dismissing
     /// the cover clears it.
     var onboardingRequested = false
 
     private(set) var connectionStatus: ConnectionStatus = .disconnected
+
+    /// Fixable cause of the current DashKit error (Bluetooth access denied,
+    /// Bluetooth off, pairing rejected), so screens can offer the matching
+    /// action next to the message.
+    var connectionIssue: DashKitBleIssue? {
+        guard case .error = connectionStatus else { return nil }
+        return bleManager?.issue
+    }
 
     /// Most recent state of the session, replayed to new subscribers so a view
     /// opened mid-session renders immediately.
@@ -123,23 +132,28 @@ final class ConnectionViewModel {
 
     // MARK: - Startup discovery / warm launch
 
-    /// Briefly scan for an advertising DashKit at launch (port of the Android
-    /// startup discovery). If onboarding was already completed the DashKit is
-    /// silently auto-connected; otherwise the onboarding flow is requested and
-    /// its "Pair device" CTA drives the first connection.
+    /// Launch routing. Until onboarding is completed it is shown without
+    /// touching Bluetooth: its pairing page explains why Bluetooth is needed
+    /// and its "Pair device" CTA starts the first connection, which is when
+    /// iOS asks for access. After that, a nearby DashKit is auto-connected
+    /// with a brief scan (port of the Android startup discovery).
     func startupAutoConnect() {
         guard !startupDiscoveryStarted else { return }
         startupDiscoveryStarted = true
         guard connectionStatus == .disconnected else { return }
 
+        guard UserDefaults.standard.bool(forKey: Self.onboardingCompletedKey) else {
+            onboardingRequested = true
+            return
+        }
+        // Creating a CBCentralManager shows the Bluetooth prompt, so only scan
+        // once access was given. Reading the authorization does not prompt.
+        guard CBManager.authorization == .allowedAlways else { return }
+
         Task { @MainActor [weak self] in
             let found = await DashKitStartupScanner().scan(timeout: 3)
             guard let self, found, self.canStartConnection, self.dataSource == nil else { return }
-            if UserDefaults.standard.bool(forKey: Self.onboardingCompletedKey) {
-                self.connectDashKit()
-            } else {
-                self.onboardingRequested = true
-            }
+            self.connectDashKit()
         }
     }
 
@@ -170,7 +184,9 @@ final class ConnectionViewModel {
 
     func connectDashKit() {
         guard canStartConnection else { return }
-        if case .error = connectionStatus { disconnect() }  // drop failed-session remnants
+        // Drop the remnants of a failed or dropped session (an error, or the
+        // pairing-window drop), which keep their manager and data source.
+        if dataSource != nil { disconnect() }
         connectionStatus = .connecting
         activeSourceType = .dashkit
 
