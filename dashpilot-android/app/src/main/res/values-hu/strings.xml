@@ -115,6 +115,21 @@
     <string name="settings_pair_dialog_cancel">Mégse</string>
     <string name="settings_pair_opened">A DashKit párosításra kész. Párosítsd az új telefont 2 percen belül.</string>
 
+    <!-- CAN server (Scan My Tesla) -->
+    <string name="settings_section_can_server">Scan My Tesla</string>
+    <string name="settings_can_server_caption">CAN-adatok küldése a Scan My Tesla alkalmazásnak a DashKit saját WiFi-hálózatán. Amíg a CAN-szerver fut, a DashKit nem érhető el Bluetoothon.</string>
+    <string name="settings_can_server_password_label">WiFi-jelszó</string>
+    <string name="settings_can_server_password_hint">8–63 karakter</string>
+    <string name="settings_can_server_password_invalid">8–63 karaktert adj meg, ékezetes betűk és emojik nélkül.</string>
+    <string name="settings_can_server_start">CAN-szerver indítása</string>
+    <string name="settings_can_server_dialog_title">Elindítod a CAN-szervert?</string>
+    <string name="settings_can_server_dialog_body">A DashKit WiFi módban indul újra, és megszakad a kapcsolata a DashPilottal. Akkor tér vissza Bluetoothra, ha 5 percig egy eszköz sem csatlakozott a WiFi-hálózatához.</string>
+    <string name="settings_can_server_dialog_confirm">Indítás</string>
+    <string name="settings_can_server_started">A DashKit WiFi módban indul újra. Csatlakozz a „DashKit-XXXX” WiFi-hálózathoz a fenti jelszóval, majd a Scan My Tesla alkalmazásban válaszd a CanServer/S3XY lehetőséget, és add meg a 192.168.4.1 IP-címet.</string>
+    <string name="settings_can_server_unsupported">Ez a DashKit firmware nem támogatja a CAN-szervert.</string>
+    <string name="settings_can_server_failed">Nem sikerült elindítani a CAN-szervert.</string>
+    <string name="settings_can_server_not_connected">A CAN-szerver indításához előbb csatlakozz a DashKithez</string>
+
     <!-- Onboarding -->
     <string name="onboarding_top_title">Beállítás</string>
     <string name="onboarding_skip">Kihagyás</string>
