@@ -18,6 +18,7 @@ struct AutomationsView: View {
     @AppStorage("climate_keep_minutes") private var climateKeepMinutes: Int = 5
     @AppStorage("sport_kickdown_automation") private var sportKickdown: Bool = false
     @AppStorage("sport_kickdown_percent") private var sportKickdownPercent: Int = 80
+    @AppStorage("ap_reengage_mode") private var apReengageMode: Int = 0
     @State private var minutesPushTask: Task<Void, Never>?
     @State private var minutesWheelExpanded = false
     @State private var percentPushTask: Task<Void, Never>?
@@ -90,6 +91,21 @@ struct AutomationsView: View {
                     SectionLabel("Driving")
                     Spacer().frame(height: 8)
                     AutomationRow(
+                        icon: "steeringwheel",
+                        title: "Autosteer re-engage",
+                        subtitle: "After a lane change drops stock Autosteer, send one or two down-pulls, matching Autosteer Activation.",
+                        isOn: nil,
+                        highlighted: apReengageMode != 0
+                    ) {
+                        SegmentedSelector(
+                            options: ["Off", "Single Pull", "Double Pull"],
+                            selection: $apReengageMode,
+                            lineLimit: 2
+                        )
+                        .padding(.top, 12)
+                    }
+                    Spacer().frame(height: 8)
+                    AutomationRow(
                         icon: "gauge.with.needle",
                         title: "Kick-down",
                         subtitle: "Switch from Chill to Standard while the accelerator is pressed past the threshold. Reverts when you ease off.",
@@ -160,6 +176,11 @@ struct AutomationsView: View {
                 VehicleControl.sendSportKickdown(manager, enabled: newValue)
             }
         }
+        .onChange(of: apReengageMode) { _, newValue in
+            if let manager = connectionVM.bleManager {
+                VehicleControl.sendApReengage(manager, mode: newValue)
+            }
+        }
         .onChange(of: sportKickdownPercent) { _, newValue in
             percentPushTask?.cancel()
             percentPushTask = Task {
@@ -194,6 +215,7 @@ struct AutomationRow<Footer: View>: View {
     let title: LocalizedStringKey
     let subtitle: LocalizedStringKey?
     let isOn: Binding<Bool>?
+    let highlighted: Bool
     let footer: Footer
 
     init(
@@ -201,16 +223,18 @@ struct AutomationRow<Footer: View>: View {
         title: LocalizedStringKey,
         subtitle: LocalizedStringKey?,
         isOn: Binding<Bool>?,
+        highlighted: Bool = false,
         @ViewBuilder footer: () -> Footer
     ) {
         self.icon = icon
         self.title = title
         self.subtitle = subtitle
         self.isOn = isOn
+        self.highlighted = highlighted
         self.footer = footer()
     }
 
-    private var checked: Bool { isOn?.wrappedValue ?? false }
+    private var checked: Bool { isOn?.wrappedValue ?? highlighted }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -310,6 +334,7 @@ struct SegmentedSelector: View {
     let options: [LocalizedStringKey]
     @Binding var selection: Int
     var background: Color = .dashBackground
+    var lineLimit = 1
 
     var body: some View {
         HStack(spacing: 3) {
@@ -321,7 +346,8 @@ struct SegmentedSelector: View {
                     Text(options[index])
                         .font(.system(size: 14, weight: isSelected ? .semibold : .regular))
                         .foregroundColor(isSelected ? .white : .dashTextMuted)
-                        .lineLimit(1)
+                        .lineLimit(lineLimit)
+                        .multilineTextAlignment(.center)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
                         .background(isSelected ? Color.dashAccent : Color.clear)
