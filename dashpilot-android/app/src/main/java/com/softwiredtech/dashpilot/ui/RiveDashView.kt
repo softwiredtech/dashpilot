@@ -120,8 +120,11 @@ private fun BoundRive(
         if (properties["darkMode"] == PropertyDataType.BOOLEAN) {
             vmi.setBoolean("darkMode", systemDarkMode)
         }
+        // Only values that changed: each set is a command to the Rive worker, and most values hold still.
+        val sent = HashMap<String, Any>()
         dashStateFlow.collect { state ->
             for ((name, value) in state.dashValues(systemDarkMode)) {
+                if (sent.put(name, value) == value) continue
                 when (properties[name]) {
                     PropertyDataType.NUMBER -> (value as? Float)?.let { vmi.setNumber(name, it) }
                     PropertyDataType.BOOLEAN -> (value as? Boolean)?.let { vmi.setBoolean(name, it) }
