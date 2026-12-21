@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Speed
@@ -20,7 +21,6 @@ import androidx.compose.material.icons.rounded.EvStation
 import androidx.compose.material.icons.rounded.Flip
 import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.MeetingRoom
-import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material3.Icon
@@ -340,13 +340,14 @@ fun ControlActionButton(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null
 ) {
+    val active = action.active()
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(56.dp)
             .clip(RoundedCornerShape(16.dp))
             .alpha(if (enabled) 1f else 0.5f)
-            .background(if (action.active()) AccentColor else DarkColors.Surface)
+            .background(if (active) AccentColor else DarkColors.Surface)
             // Long-press (pin toggle) stays available even when disconnected so
             // pinning can be tested without a DashKit; tap still only fires the
             // control when [enabled].
@@ -367,7 +368,7 @@ fun ControlActionButton(
                 modifier = Modifier
                     .size(36.dp)
                     .background(
-                        Color.White.copy(alpha = if (action.active()) 0.18f else 0.08f),
+                        Color.White.copy(alpha = if (active) 0.18f else 0.08f),
                         RoundedCornerShape(10.dp)
                     ),
                 contentAlignment = Alignment.Center
@@ -387,17 +388,15 @@ fun ControlActionButton(
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f)
             )
-        }
-        if (pinned) {
-            Icon(
-                imageVector = Icons.Rounded.PushPin,
-                contentDescription = stringResource(R.string.control_pinned_cd),
-                tint = Color.White,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 6.dp)
-                    .size(16.dp)
-            )
+            if (pinned) {
+                Spacer(modifier = Modifier.size(12.dp))
+                Icon(
+                    imageVector = Icons.Outlined.PushPin,
+                    contentDescription = stringResource(R.string.control_pinned_cd),
+                    tint = if (active) DarkColors.Background.copy(alpha = 0.75f) else DarkColors.TextMuted,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
         }
     }
 }

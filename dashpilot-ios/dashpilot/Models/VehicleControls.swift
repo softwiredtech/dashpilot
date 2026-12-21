@@ -341,37 +341,30 @@ struct ControlActionButton: View {
     }
 
     var body: some View {
-        ZStack {
-            HStack(spacing: 12) {
-                IconChip(
-                    systemName: action.icon,
-                    background: Color.white.opacity(action.active() ? 0.18 : 0.08)
-                )
-                Text(action.displayLabel?() ?? action.label())
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(.white)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 16)
-
+        let active = action.active()
+        HStack(spacing: 12) {
+            IconChip(
+                systemName: action.icon,
+                background: Color.white.opacity(active ? 0.18 : 0.08)
+            )
+            Text(action.displayLabel?() ?? action.label())
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundColor(.white)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
             if pinned {
-                VStack {
-                    HStack {
-                        Spacer()
-                        Image(systemName: "pin.fill")
-                            .font(.system(size: 12))
-                            .foregroundColor(.white)
-                            .padding(.top, 6)
-                            .padding(.trailing, 8)
-                    }
-                    Spacer()
-                }
+                Image(systemName: "pin")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(active ? Color.dashBackground.opacity(0.75) : .dashTextMuted)
+                    .frame(width: 16)
+                    .accessibilityLabel("Pinned")
+                    .allowsHitTesting(false)
             }
         }
+        .padding(.horizontal, 16)
         .frame(maxWidth: .infinity)
         .frame(height: DashMetrics.buttonHeight)
-        .background(action.active() ? Color.dashAccent : Color.dashSurface)
+        .background(active ? Color.dashAccent : Color.dashSurface)
         .clipShape(RoundedRectangle(cornerRadius: DashMetrics.corner))
         .opacity(enabled ? 1.0 : 0.5)
         .contentShape(RoundedRectangle(cornerRadius: DashMetrics.corner))
