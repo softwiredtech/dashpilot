@@ -44,13 +44,15 @@ struct OnboardingView: View {
                     }
                     .tag(Self.pairingPage)
 
-                    FadeUpOnEnter {
-                        OnboardingTipsPage(onAdvance: onFinish)
+                    // Hide the next page until pairing succeeds. ScrollView must stay active on short screens.
+                    if canAdvance {
+                        FadeUpOnEnter {
+                            OnboardingTipsPage(onAdvance: onFinish)
+                        }
+                        .tag(Self.tipsPage)
                     }
-                    .tag(Self.tipsPage)
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
-                .scrollDisabled(!canAdvance)
             }
             .padding(.horizontal, 16)
         }
