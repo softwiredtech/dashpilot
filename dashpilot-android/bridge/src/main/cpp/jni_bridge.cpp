@@ -70,11 +70,13 @@ Java_com_softwiredtech_dashpilot_jni_VehicleBridge_nativeDecodeCanFrames(
 
     env->ReleaseByteArrayElements(data, dataBytes, JNI_ABORT);  // read-only: no copy back
 
-    double output[CarState::FIELD_COUNT];
+    // Packet metadata follows the unchanged dashboard array.
+    constexpr auto count = CarState::FIELD_COUNT + 1;
+    double output[count];
     decoder->state().toArray(output);
-
-    jdoubleArray result = env->NewDoubleArray(CarState::FIELD_COUNT);
-    env->SetDoubleArrayRegion(result, 0, CarState::FIELD_COUNT, output);
+    output[CarState::FIELD_COUNT] = decoder->takeGearSample();
+    jdoubleArray result = env->NewDoubleArray(count);
+    env->SetDoubleArrayRegion(result, 0, count, output);
     return result;
 }
 

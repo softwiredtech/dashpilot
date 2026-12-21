@@ -247,7 +247,9 @@ enum VehicleControl {
     @discardableResult
     static func send(_ manager: DashKitBleManager, opcode: Int, value: Int, onRefused: (() -> Void)? = nil) -> Bool {
         print("[VehicleControl] sending control 0x\(String(opcode, radix: 16)) value=\(value & 0xFFFF)")
-        return manager.writeControl(payload(opcode: opcode, value: value), onRefused: onRefused)
+        return manager.writeControl(payload(opcode: opcode, value: value),
+                                    requiresPark: opcode == cmdClosure || opcode == cmdDoorUnlatch,
+                                    onRefused: onRefused)
     }
 
     static func payload(opcode: Int, value: Int) -> Data {

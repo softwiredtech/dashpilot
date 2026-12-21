@@ -156,7 +156,8 @@ final class DashKitDataSource: IDataSource {
             offset += len
         }
         guard decodedAny else { return }
-        bridge_finish_can_packet(decoder, &state)
+        let gear = bridge_finish_can_packet(decoder, &state)
+        if gear >= 0 { manager.parkSignal.observe(gear) }
 
         let now = ProcessInfo.processInfo.systemUptime
         guard now - lastEmit >= Self.emitInterval else { return }

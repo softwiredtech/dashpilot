@@ -18,6 +18,10 @@ import android.content.IntentFilter
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import android.util.Log
 import com.google.firebase.crashlytics.FirebaseCrashlytics
 import java.util.UUID
@@ -26,6 +30,39 @@ import com.softwiredtech.dashpilot.ble.VehicleControl
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import com.softwiredtech.dashpilot.R
+
+// The freshness window matches the one in DashKit. Only gear frames renew it.
+class ParkSignal(private val now: () -> Long = SystemClock::elapsedRealtime) {
+    @Volatile private var deadline = 0L
+    private var visible by mutableStateOf(false)
+    private val handler by lazy { Handler(Looper.getMainLooper()) }
+
+    val isParked: Boolean get() = visible && now() < deadline
+
+    @Synchronized fun observe(gear: Int) {
+        if (gear != 1) return clear()
+        deadline = now() + 500
+        if (visible) return
+        visible = true
+        handler.postDelayed(expire, 500)
+    }
+
+    @Synchronized fun clear() {
+        deadline = 0L
+        if (visible) {
+            visible = false
+            handler.removeCallbacks(expire)
+        }
+    }
+
+    private val expire = object : Runnable {
+        override fun run() = synchronized(this@ParkSignal) {
+            val remaining = deadline - now()
+            if (remaining > 0) handler.postDelayed(this, remaining) else visible = false
+            Unit
+        }
+    }
+}
 
 interface GattListener {
     fun onServicesReady(gatt: BluetoothGatt) {}
@@ -103,6 +140,8 @@ class DashKitBleManager(context: Context) {
         private const val SUBSCRIBE_RETRY_DELAY_MS = 250L
     }
 
+    val parkSignal = ParkSignal()
+
     private val crashlytics = FirebaseCrashlytics.getInstance()
 
     private val _connectionState = MutableStateFlow<ConnectionStatus>(ConnectionStatus.Disconnected)
@@ -110,7 +149,15 @@ class DashKitBleManager(context: Context) {
 
     @Volatile
     private var session: GattSession<BluetoothGatt>? = null
+        set(value) {
+            field = value
+            parkSignal.clear()
+        }
     val gatt: BluetoothGatt? get() = session?.gatt
+
+    fun observeGear(source: BluetoothGatt, gear: Int) {
+        if (gatt === source && connectionState.value == ConnectionStatus.Connected) parkSignal.observe(gear)
+    }
 
     var mtu: Int = 23
         private set

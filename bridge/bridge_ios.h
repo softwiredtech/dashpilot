@@ -91,7 +91,8 @@ void  bridge_destroy_vehicle_decoder(void* decoder);
 // DashKit BLE path: add each frame of a packet, then read the state once
 // (VehicleDecoder::addPacketFrame).
 void bridge_add_can_frame(void* decoder, int bus, uint32_t address, const uint8_t* data, int len);
-void bridge_finish_can_packet(void* decoder, BridgeCarState* out);
+// Returns the gear sample for this packet, or -1 if absent.
+int bridge_finish_can_packet(void* decoder, BridgeCarState* out);
 
 // DashKit CAN subscription: writes the CAN filter payload for this decoder's
 // vehicle (the ids its mapper reads) into `out` and returns its length. Returns

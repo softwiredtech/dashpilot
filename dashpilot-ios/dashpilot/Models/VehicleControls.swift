@@ -23,6 +23,8 @@ final class ControlsState {
     var regenLimitSelectable = false
     /// True while the car is in R, N or D.
     var carInGear = false
+    var parkSignal: ParkSignal?
+    var isParked: Bool { parkSignal?.isParked == true }
     /// The regen limit works only while the car drives, so the app offers it
     /// only in gear. The firmware flag covers a car that stopped sending data.
     /// Older firmware does not have the command.
@@ -540,7 +542,7 @@ struct ControlActionButton: View {
     }
 
     private var blockedInGear: Bool {
-        action.inGearReason != nil && ControlsState.shared.carInGear
+        action.inGearReason != nil && !ControlsState.shared.isParked
     }
 
     private var isEnabled: Bool { enabled && !blockedInGear }

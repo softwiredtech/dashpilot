@@ -3,6 +3,35 @@ import CoreBluetooth
 import Observation
 import UIKit
 
+// BLE callbacks update the deadline before the UI receives a dashboard snapshot.
+@Observable
+final class ParkSignal {
+    @ObservationIgnored private let lock = NSLock()
+    @ObservationIgnored private var deadline: TimeInterval = 0
+    private var visible = false
+
+    var isFresh: Bool { lock.withLock { ProcessInfo.processInfo.systemUptime < deadline } }
+    var isParked: Bool { visible && isFresh }
+
+    func observe(_ gear: Int32) {
+        let now = ProcessInfo.processInfo.systemUptime
+        let changed = lock.withLock {
+            let wasParked = deadline > now
+            deadline = gear == 1 ? now + 0.5 : 0
+            return wasParked != (gear == 1)
+        }
+        if changed { DispatchQueue.main.async { [weak self] in self?.refresh() } }
+    }
+
+    private func refresh() {
+        let remaining = lock.withLock { deadline - ProcessInfo.processInfo.systemUptime }
+        visible = remaining > 0
+        if visible {
+            DispatchQueue.main.asyncAfter(deadline: .now() + remaining) { [weak self] in self?.refresh() }
+        }
+    }
+}
+
 /// Fan-out abstraction for GATT events, mirroring the Android `GattListener`.
 /// The data source, firmware-version reader and OTA updater each register one.
 protocol DashKitGattListener: AnyObject {
@@ -90,6 +119,7 @@ final class DashKitBleManager: NSObject {
 
     /// UI-facing state, mirrored from `state` on the main queue.
     private(set) var connectionState: ConnectionStatus = .disconnected
+    let parkSignal = ParkSignal()
 
     /// Invoked on the main queue after every state change (the
     /// ConnectionViewModel uses this to surface BLE errors).
@@ -246,9 +276,9 @@ final class DashKitBleManager: NSObject {
     @ObservationIgnored private var controlResponses: [(Error?) -> Void] = []
 
     /// Call from outside the BLE queue. Only user commands need a refusal callback.
-    func writeControl(_ payload: Data, onRefused: (() -> Void)?) -> Bool {
+    func writeControl(_ payload: Data, requiresPark: Bool, onRefused: (() -> Void)?) -> Bool {
         queue.sync {
-            guard let peripheral, let controlCharacteristic else { return false }
+            guard let peripheral, let controlCharacteristic, !requiresPark || parkSignal.isFresh else { return false }
             return writeControlOnQueue(payload, peripheral: peripheral, characteristic: controlCharacteristic) {
                 [weak self] error in
                 guard error != nil, let onRefused else { return }
@@ -277,6 +307,7 @@ final class DashKitBleManager: NSObject {
 
     private func setState(_ newState: ConnectionStatus, issue: DashKitBleIssue? = nil) {
         if newState != .connected {
+            parkSignal.observe(0)
             controlCharacteristic = nil
             controlResponses.removeAll()
         }

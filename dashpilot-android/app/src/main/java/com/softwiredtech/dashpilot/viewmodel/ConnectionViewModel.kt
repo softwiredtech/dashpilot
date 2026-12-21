@@ -581,6 +581,7 @@ class ConnectionViewModel : ViewModel() {
             val ds = when (dataSourceType) {
                 DataSourceType.DASHKIT -> {
                     val manager = DashKitBleManager(context)
+                    ControlsState.parkSignal = manager.parkSignal
                     _bleManager.value = manager
                     launch { syncRegenBindings(manager) }
                     launch {
@@ -760,6 +761,7 @@ class ConnectionViewModel : ViewModel() {
         _dataSource.value = null
         _bleManager.value?.disconnect()
         _bleManager.value = null
+        ControlsState.parkSignal = null
         ControlsState.regenLimit = VehicleControl.REGEN_LIMIT_DEFAULT
         ControlsState.regenLimitSelectable = false
         FirmwareFeatures.regenSetOpcode = null

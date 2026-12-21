@@ -15,11 +15,13 @@ class CanFrameDecoder(
 
     // Decodes one BLE packet's frames in a single JNI call: one result array and
     // one CarState per packet instead of per frame.
-    @Synchronized fun decodePacket(packet: CanPacket): CarState? {
+    @Synchronized fun decodePacket(packet: CanPacket, onGear: (Int) -> Unit): CarState? {
         if (decoderHandle == 0L) return null
         val values = bridge.nativeDecodeCanFrames(
             decoderHandle, packet.buses, packet.addresses, packet.lengths, packet.data
         )
+        val sample = values[CarState.FIELD_COUNT].toInt()
+        if (sample >= 0) onGear(sample)
         return arrayToCarState(values)
     }
 

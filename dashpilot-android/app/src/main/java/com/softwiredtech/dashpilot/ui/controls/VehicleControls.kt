@@ -63,6 +63,7 @@ import com.softwiredtech.dashpilot.ble.FirmwareFeature
 import com.softwiredtech.dashpilot.ble.FirmwareFeatures
 import com.softwiredtech.dashpilot.ble.VehicleControl
 import com.softwiredtech.dashpilot.datasource.DashKitBleManager
+import com.softwiredtech.dashpilot.datasource.ParkSignal
 import com.softwiredtech.dashpilot.ui.theme.AccentColor
 import com.softwiredtech.dashpilot.ui.theme.DarkColors
 import com.softwiredtech.dashpilot.ui.theme.OnAccentColor
@@ -87,6 +88,8 @@ object ControlsState {
     var regenLimitSelectable by mutableStateOf(false)
     // True while the car is in R, N or D.
     var carInGear by mutableStateOf(false)
+    var parkSignal by mutableStateOf<ParkSignal?>(null)
+    val isParked: Boolean get() = parkSignal?.isParked == true
     // The regen limit works only while the car drives, so the app offers it
     // only in gear. The firmware flag covers a car that stopped sending data.
     // Older firmware does not have the command.
@@ -488,7 +491,7 @@ fun ControlActionButton(
     onLongClick: (() -> Unit)? = null
 ) {
     val view = LocalView.current
-    val blockedInGear = action.inGearReasonRes != null && ControlsState.carInGear
+    val blockedInGear = action.inGearReasonRes != null && !ControlsState.isParked
     val isEnabled = enabled && !blockedInGear
     var confirming by remember { mutableStateOf(false) }
     // One haptic per command, from the result the control just reported.

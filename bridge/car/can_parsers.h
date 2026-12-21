@@ -36,6 +36,14 @@ public:
         }
     }
 
+    // Resolve once per session. An unknown signal cannot authorize a command.
+    uint64_t signalFrameKey(int bus, std::string_view message, std::string_view signal) const {
+        const auto cache = busSignalCache_.find(bus & 3);
+        if (cache == busSignalCache_.end()) return UINT64_MAX;
+        const auto it = cache->second.find(signalKey(message, signal));
+        return it == cache->second.end() ? UINT64_MAX : frameKey(bus, it->second.address);
+    }
+
     void updateFrame(int bus, uint32_t address, const uint8_t* data, size_t len) {
         uint64_t key = frameKey(bus, address);
         auto& stored = latestFrames_[key];

@@ -91,15 +91,15 @@ class DashKitDataSource(
         value: ByteArray
     ) {
         if (manager.gatt !== gatt || characteristic.uuid != CHAR_UUID) return
-        parseAndEmit(value)
+        parseAndEmit(gatt, value)
     }
 
-    private fun parseAndEmit(payload: ByteArray) {
+    private fun parseAndEmit(gatt: BluetoothGatt, payload: ByteArray) {
         if (payload.isEmpty()) return
         val packet = parseCanPacket(payload, ::onStatusFrame)
         if (packet.count == 0) return
         if (!packTempSeen) packTempSeen = packet.hasPackTempFrame()
-        val decoded = decoder.decodePacket(packet) ?: return
+        val decoded = decoder.decodePacket(packet) { manager.observeGear(gatt, it) } ?: return
         _incoming.tryEmit(if (packTempSeen) decoded.copy(packTempAvailable = true) else decoded)
     }
 

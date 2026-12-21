@@ -197,6 +197,7 @@ final class ConnectionViewModel {
         activeSourceType = .dashkit
 
         let manager = DashKitBleManager()
+        controls.parkSignal = manager.parkSignal
         bleManager = manager
         let updateManager = FirmwareUpdateManager(manager: manager)
         firmwareUpdateManager = updateManager
@@ -323,6 +324,7 @@ final class ConnectionViewModel {
         bleManager?.onStateChange = nil
         bleManager?.disconnect()
         bleManager = nil
+        controls.parkSignal = nil
         activeSourceType = nil
         latestDashState = nil
         controls.regenLimit = VehicleControl.regenLimitDefault

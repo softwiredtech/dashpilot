@@ -216,6 +216,7 @@ object VehicleControl {
      * link is down or the control characteristic is unavailable.
      */
     fun send(manager: DashKitBleManager, opcode: Int, value: Int, onRefused: (() -> Unit)? = null): Boolean {
+        if ((opcode == CMD_CLOSURE || opcode == CMD_DOOR_UNLATCH) && !manager.parkSignal.isParked) return false
         Log.d(TAG, "Sending control 0x%02X value=%d".format(opcode, value and 0xFFFF))
         return manager.writeCommand(SERVICE_UUID, CONTROL_CHAR_UUID, payload(opcode, value), TAG, onRefused)
     }

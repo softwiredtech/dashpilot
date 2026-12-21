@@ -89,10 +89,11 @@ void bridge_add_can_frame(void* decoderPtr, int bus, uint32_t address, const uin
     static_cast<VehicleDecoder*>(decoderPtr)->addPacketFrame(bus, address, data, static_cast<size_t>(len));
 }
 
-void bridge_finish_can_packet(void* decoderPtr, BridgeCarState* out) {
+int bridge_finish_can_packet(void* decoderPtr, BridgeCarState* out) {
     auto* decoder = static_cast<VehicleDecoder*>(decoderPtr);
     decoder->finishPacket();
     carStateToBridge(decoder->state(), out);
+    return decoder->takeGearSample();
 }
 
 int bridge_can_filter_payload(void* decoderPtr, uint8_t* out, int capacity) {
