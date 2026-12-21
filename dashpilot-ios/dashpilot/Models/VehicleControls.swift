@@ -1,7 +1,6 @@
 import SwiftUI
 import Observation
 import UIKit
-import CoreBluetooth
 
 /// Session state shared by the Controls and Home screens, reset per run.
 ///
@@ -129,10 +128,20 @@ private func runTappedChoice(_ manager: DashKitBleManager?) {
     choice?.perform(manager)
 }
 
-/// Sends one user command and reports the result (haptic, error banner).
-private func sendCommand(_ manager: DashKitBleManager?, _ send: (DashKitBleManager) -> Bool) {
-    let sent = manager.map(send) ?? false
-    CommandFeedback.shared.report(sent: sent, manager: manager)
+private func sendCommand(_ manager: DashKitBleManager?, opcode: Int, value: Int) {
+    sendCommand(manager) { VehicleControl.send($0, opcode: opcode, value: value, onRefused: $1) }
+}
+
+/// Report dispatch immediately. Only this write can report a later refusal.
+@discardableResult
+private func sendCommand(
+    _ manager: DashKitBleManager?, demoMode: Bool = false,
+    _ send: (DashKitBleManager, @escaping () -> Void) -> Bool
+) -> Bool {
+    let feedback = CommandFeedback.shared
+    let sent = manager.map { send($0, feedback.refused) } ?? demoMode
+    feedback.report(sent: sent)
+    return sent
 }
 
 /// Feedback for vehicle commands the user sends: one haptic per command, and
@@ -143,43 +152,28 @@ private func sendCommand(_ manager: DashKitBleManager?, _ send: (DashKitBleManag
 /// does not report a command that it accepts and then ignores (e.g. a door
 /// unlatch in gear), so the app can't show those.
 @Observable
-final class CommandFeedback: DashKitGattListener {
+final class CommandFeedback {
     static let shared = CommandFeedback()
 
     /// The message for the last command that failed, nil when there is none.
     private(set) var errorMessage: String?
 
     @ObservationIgnored private var clearTask: Task<Void, Never>?
-    /// When the last command was sent, while its write response is due.
-    @ObservationIgnored private var sentAt: Date?
-    @ObservationIgnored private weak var listenedManager: DashKitBleManager?
 
     private init() {}
 
-    func report(sent: Bool, manager: DashKitBleManager?) {
+    func report(sent: Bool) {
         if sent {
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             show(nil)
-            if let manager, manager !== listenedManager {
-                manager.addGattListener(self)
-                listenedManager = manager
-            }
-            sentAt = Date()
         } else {
             UINotificationFeedbackGenerator().notificationOccurred(.error)
             show(String(localized: "Couldn't send. DashKit isn't connected."))
         }
     }
 
-    // A failed write on the control characteristic soon after a command is
-    // that command's answer. No second haptic: one per command.
-    func onCharacteristicWrite(_ characteristic: CBCharacteristic, error: Error?) {
-        guard characteristic.uuid == DashKitGatt.controlCharacteristic, error != nil else { return }
-        DispatchQueue.main.async { [self] in
-            guard let sentAt, Date().timeIntervalSince(sentAt) < 3 else { return }
-            self.sentAt = nil
-            show(String(localized: "DashKit didn't accept the command."))
-        }
+    func refused() {
+        show(String(localized: "DashKit didn't accept the command."))
     }
 
     private func show(_ message: String?) {
@@ -253,14 +247,14 @@ let vehicleControls: [ControlAction] = [
                 label: String(localized: "Start"),
                 accessibilityLabel: String(localized: "Start Battery Preheat"),
                 perform: { manager in
-                    sendCommand(manager) { VehicleControl.send($0, opcode: VehicleControl.cmdBatteryPreheat, value: 1) }
+                    sendCommand(manager, opcode: VehicleControl.cmdBatteryPreheat, value: 1)
                 }
             ),
             ControlChoice(
                 label: String(localized: "Stop"),
                 accessibilityLabel: String(localized: "Stop Battery Preheat"),
                 perform: { manager in
-                    sendCommand(manager) { VehicleControl.send($0, opcode: VehicleControl.cmdBatteryPreheat, value: 0) }
+                    sendCommand(manager, opcode: VehicleControl.cmdBatteryPreheat, value: 0)
                 }
             )
         ]
@@ -274,9 +268,7 @@ let vehicleControls: [ControlAction] = [
         active: { false },
         gestureValue: 4,
         perform: { manager in
-            sendCommand(manager) {
-                VehicleControl.send($0, opcode: VehicleControl.cmdClosure, value: VehicleControl.closureFrontTrunk)
-            }
+            sendCommand(manager, opcode: VehicleControl.cmdClosure, value: VehicleControl.closureFrontTrunk)
         },
         inGearReason: String(localized: "Shift to P to open"),
         confirmation: ControlConfirmation(
@@ -294,9 +286,7 @@ let vehicleControls: [ControlAction] = [
         active: { false },
         gestureValue: 5,
         perform: { manager in
-            sendCommand(manager) {
-                VehicleControl.send($0, opcode: VehicleControl.cmdClosure, value: VehicleControl.closureRearTrunk)
-            }
+            sendCommand(manager, opcode: VehicleControl.cmdClosure, value: VehicleControl.closureRearTrunk)
         },
         inGearReason: String(localized: "Shift to P to open")
     ),
@@ -315,14 +305,14 @@ let vehicleControls: [ControlAction] = [
                 label: String(localized: "Open"),
                 accessibilityLabel: String(localized: "Open Charge Port"),
                 perform: { manager in
-                    sendCommand(manager) { VehicleControl.send($0, opcode: VehicleControl.cmdChargePortOpen, value: 1) }
+                    sendCommand(manager, opcode: VehicleControl.cmdChargePortOpen, value: 1)
                 }
             ),
             ControlChoice(
                 label: String(localized: "Close"),
                 accessibilityLabel: String(localized: "Close Charge Port"),
                 perform: { manager in
-                    sendCommand(manager) { VehicleControl.send($0, opcode: VehicleControl.cmdChargePortClose, value: 1) }
+                    sendCommand(manager, opcode: VehicleControl.cmdChargePortClose, value: 1)
                 }
             )
         ]
@@ -342,18 +332,14 @@ let vehicleControls: [ControlAction] = [
                 label: String(localized: "Fold"),
                 accessibilityLabel: String(localized: "Fold Mirrors"),
                 perform: { manager in
-                    sendCommand(manager) {
-                        VehicleControl.send($0, opcode: VehicleControl.cmdMirrorFold, value: VehicleControl.mirrorFold)
-                    }
+                    sendCommand(manager, opcode: VehicleControl.cmdMirrorFold, value: VehicleControl.mirrorFold)
                 }
             ),
             ControlChoice(
                 label: String(localized: "Unfold"),
                 accessibilityLabel: String(localized: "Unfold Mirrors"),
                 perform: { manager in
-                    sendCommand(manager) {
-                        VehicleControl.send($0, opcode: VehicleControl.cmdMirrorFold, value: VehicleControl.mirrorUnfold)
-                    }
+                    sendCommand(manager, opcode: VehicleControl.cmdMirrorFold, value: VehicleControl.mirrorUnfold)
                 }
             )
         ]
@@ -367,7 +353,7 @@ let vehicleControls: [ControlAction] = [
         active: { false },
         gestureValue: 7,
         perform: { manager in
-            sendCommand(manager) { VehicleControl.sendRearFanToggle($0) }
+            sendCommand(manager, VehicleControl.sendRearFanToggle)
         }
     ),
     ControlAction(
@@ -378,7 +364,7 @@ let vehicleControls: [ControlAction] = [
         active: { false },
         gestureValue: 9,
         perform: { manager in
-            sendCommand(manager) { VehicleControl.sendAcSwingToggle($0) }
+            sendCommand(manager, VehicleControl.sendAcSwingToggle)
         }
     ),
     // Momentary: the firmware only acts in reverse and drops the override when
@@ -391,7 +377,7 @@ let vehicleControls: [ControlAction] = [
         active: { false },
         gestureValue: 8,
         perform: { manager in
-            sendCommand(manager) { VehicleControl.sendMirrorDipToggle($0) }
+            sendCommand(manager, VehicleControl.sendMirrorDipToggle)
         }
     ),
     // Door unlatch: a momentary latch release per door, like the Tesla app's
@@ -405,7 +391,9 @@ let vehicleControls: [ControlAction] = [
         active: { false },
         gestureValue: 10,
         perform: { manager in
-            sendCommand(manager) { VehicleControl.sendDoorUnlatch($0, door: VehicleControl.doorFrontLeft) }
+            sendCommand(manager) {
+                VehicleControl.sendDoorUnlatch($0, door: VehicleControl.doorFrontLeft, onRefused: $1)
+            }
         },
         inGearReason: String(localized: "Shift to P to unlatch"),
         confirmation: unlatchConfirmation(String(localized: "Unlatch Driver Door?"))
@@ -418,7 +406,9 @@ let vehicleControls: [ControlAction] = [
         active: { false },
         gestureValue: 11,
         perform: { manager in
-            sendCommand(manager) { VehicleControl.sendDoorUnlatch($0, door: VehicleControl.doorFrontRight) }
+            sendCommand(manager) {
+                VehicleControl.sendDoorUnlatch($0, door: VehicleControl.doorFrontRight, onRefused: $1)
+            }
         },
         inGearReason: String(localized: "Shift to P to unlatch"),
         confirmation: unlatchConfirmation(String(localized: "Unlatch Passenger Door?"))
@@ -431,7 +421,9 @@ let vehicleControls: [ControlAction] = [
         active: { false },
         gestureValue: 12,
         perform: { manager in
-            sendCommand(manager) { VehicleControl.sendDoorUnlatch($0, door: VehicleControl.doorRearLeft) }
+            sendCommand(manager) {
+                VehicleControl.sendDoorUnlatch($0, door: VehicleControl.doorRearLeft, onRefused: $1)
+            }
         },
         inGearReason: String(localized: "Shift to P to unlatch"),
         confirmation: unlatchConfirmation(String(localized: "Unlatch Rear Left Door?"))
@@ -444,7 +436,9 @@ let vehicleControls: [ControlAction] = [
         active: { false },
         gestureValue: 13,
         perform: { manager in
-            sendCommand(manager) { VehicleControl.sendDoorUnlatch($0, door: VehicleControl.doorRearRight) }
+            sendCommand(manager) {
+                VehicleControl.sendDoorUnlatch($0, door: VehicleControl.doorRearRight, onRefused: $1)
+            }
         },
         inGearReason: String(localized: "Shift to P to unlatch"),
         confirmation: unlatchConfirmation(String(localized: "Unlatch Rear Right Door?"))
@@ -463,8 +457,7 @@ let vehicleControls: [ControlAction] = [
         perform: { manager in
             let state = ControlsState.shared
             guard state.regenLimitAvailable else { return }
-            let sent = manager.map { VehicleControl.sendRegenLimitCycle($0) } ?? state.demoMode
-            CommandFeedback.shared.report(sent: sent, manager: manager)
+            let sent = sendCommand(manager, demoMode: state.demoMode, VehicleControl.sendRegenLimitCycle)
             if sent {
                 state.regenLimit = VehicleControl.nextRegenLimit(after: state.regenLimit)
             }
@@ -484,7 +477,7 @@ let vehicleControls: [ControlAction] = [
         active: { false },
         gestureValue: 1,
         perform: { manager in
-            sendCommand(manager) { VehicleControl.send($0, opcode: VehicleControl.cmdGlovebox, value: 1) }
+            sendCommand(manager, opcode: VehicleControl.cmdGlovebox, value: 1)
         }
     )
 ]

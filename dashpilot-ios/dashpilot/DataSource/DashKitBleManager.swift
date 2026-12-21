@@ -240,24 +240,46 @@ final class DashKitBleManager: NSObject {
         }
     }
 
-    // MARK: - Writes/reads used by VehicleControl and the settings screen
+    // CoreBluetooth returns responses in write order, without the payload.
+    // Keep one slot per write, including pings. Never queue the commands for replay.
+    @ObservationIgnored private var controlCharacteristic: CBCharacteristic?
+    @ObservationIgnored private var controlResponses: [(Error?) -> Void] = []
 
-    /// Returns the characteristic with the given UUID on a discovered service,
-    /// or nil when the link is down or discovery hasn't finished. Callable
-    /// from any thread except the manager's own BLE queue.
-    func characteristic(service: CBUUID, characteristic: CBUUID) -> CBCharacteristic? {
+    /// Call from outside the BLE queue. Only user commands need a refusal callback.
+    func writeControl(_ payload: Data, onRefused: (() -> Void)?) -> Bool {
         queue.sync {
-            guard let p = peripheral, state == .connected else { return nil }
-            return p.services?
-                .first { $0.uuid == service }?
-                .characteristics?
-                .first { $0.uuid == characteristic }
+            guard let peripheral, let controlCharacteristic else { return false }
+            return writeControlOnQueue(payload, peripheral: peripheral, characteristic: controlCharacteristic) {
+                [weak self] error in
+                guard error != nil, let onRefused else { return }
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.queue.sync(execute: { self.controlCharacteristic === controlCharacteristic })
+                    else { return }
+                    onRefused()
+                }
+            }
         }
+    }
+
+    /// OTA also writes pings, but already runs on the BLE queue.
+    func writeControlOnQueue(
+        _ payload: Data, peripheral: CBPeripheral, characteristic: CBCharacteristic,
+        completion: @escaping (Error?) -> Void
+    ) -> Bool {
+        dispatchPrecondition(condition: .onQueue(queue))
+        guard peripheral === self.peripheral, characteristic === controlCharacteristic else { return false }
+        controlResponses.append(completion)
+        peripheral.writeValue(payload, for: characteristic, type: .withResponse)
+        return true
     }
 
     // MARK: - Internals (all on `queue`)
 
     private func setState(_ newState: ConnectionStatus, issue: DashKitBleIssue? = nil) {
+        if newState != .connected {
+            controlCharacteristic = nil
+            controlResponses.removeAll()
+        }
         state = newState
         // @Observable mutation observed by SwiftUI — hop to the main queue.
         DispatchQueue.main.async {
@@ -513,7 +535,9 @@ extension DashKitBleManager: CBPeripheralDelegate {
         // declaring the connection ready.
         let services = peripheral.services ?? []
         guard services.allSatisfy({ $0.characteristics != nil }) else { return }
-        guard state != .connected else { return }
+        guard peripheral === self.peripheral, state != .connected else { return }
+        controlCharacteristic = services.first { $0.uuid == DashKitGatt.canService }?
+            .characteristics?.first { $0.uuid == DashKitGatt.controlCharacteristic }
         print("[DashKitBleManager] discovered \(services.count) services; connected")
         attemptCount = 0
         connectedAt = ProcessInfo.processInfo.systemUptime
@@ -537,6 +561,14 @@ extension DashKitBleManager: CBPeripheralDelegate {
     func peripheral(_ peripheral: CBPeripheral,
                     didWriteValueFor characteristic: CBCharacteristic,
                     error: Error?) {
+        if characteristic.uuid == DashKitGatt.controlCharacteristic {
+            guard peripheral === self.peripheral, characteristic === controlCharacteristic,
+                !controlResponses.isEmpty
+            else { return }
+            let completion = controlResponses.removeFirst()
+            completion(error)
+            return
+        }
         forEachListener { $0.onCharacteristicWrite(characteristic, error: error) }
     }
 

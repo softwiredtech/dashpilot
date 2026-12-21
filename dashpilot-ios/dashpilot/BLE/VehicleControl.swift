@@ -164,14 +164,14 @@ enum VehicleControl {
 
     /// Toggle the rear AC fan (firmware flips OFF <-> HIGH; value ignored).
     @discardableResult
-    static func sendRearFanToggle(_ manager: DashKitBleManager) -> Bool {
-        send(manager, opcode: cmdRearFanToggle, value: 1)
+    static func sendRearFanToggle(_ manager: DashKitBleManager, onRefused: @escaping () -> Void) -> Bool {
+        send(manager, opcode: cmdRearFanToggle, value: 1, onRefused: onRefused)
     }
 
     /// Toggle mirror auto-dip while in reverse (no-op outside reverse; value ignored).
     @discardableResult
-    static func sendMirrorDipToggle(_ manager: DashKitBleManager) -> Bool {
-        send(manager, opcode: cmdMirrorDipToggle, value: 1)
+    static func sendMirrorDipToggle(_ manager: DashKitBleManager, onRefused: @escaping () -> Void) -> Bool {
+        send(manager, opcode: cmdMirrorDipToggle, value: 1, onRefused: onRefused)
     }
 
     /// Ask the DashKit to reboot (firmware calls esp_restart; value ignored).
@@ -210,8 +210,8 @@ enum VehicleControl {
 
     /// Pop one door latch (firmware only acts outside R/N/D).
     @discardableResult
-    static func sendDoorUnlatch(_ manager: DashKitBleManager, door: Int) -> Bool {
-        send(manager, opcode: cmdDoorUnlatch, value: door)
+    static func sendDoorUnlatch(_ manager: DashKitBleManager, door: Int, onRefused: @escaping () -> Void) -> Bool {
+        send(manager, opcode: cmdDoorUnlatch, value: door, onRefused: onRefused)
     }
 
     /// Set the regen limit in percent, or `regenLimitDefault` for the car default.
@@ -222,13 +222,13 @@ enum VehicleControl {
 
     /// Step the regen limit: 0 -> 25 -> 50 -> 75 -> car default (value ignored).
     @discardableResult
-    static func sendRegenLimitCycle(_ manager: DashKitBleManager) -> Bool {
-        send(manager, opcode: cmdRegenLimitCycle, value: 0)
+    static func sendRegenLimitCycle(_ manager: DashKitBleManager, onRefused: @escaping () -> Void) -> Bool {
+        send(manager, opcode: cmdRegenLimitCycle, value: 0, onRefused: onRefused)
     }
 
     @discardableResult
-    static func sendAcSwingToggle(_ manager: DashKitBleManager) -> Bool {
-        send(manager, opcode: cmdAcSwingToggle, value: 0)
+    static func sendAcSwingToggle(_ manager: DashKitBleManager, onRefused: @escaping () -> Void) -> Bool {
+        send(manager, opcode: cmdAcSwingToggle, value: 0, onRefused: onRefused)
     }
 
     @discardableResult
@@ -245,17 +245,9 @@ enum VehicleControl {
     /// dispatched (not necessarily acknowledged). No-op returning false when
     /// the link is down or the control characteristic is unavailable.
     @discardableResult
-    static func send(_ manager: DashKitBleManager, opcode: Int, value: Int) -> Bool {
-        guard let characteristic = manager.characteristic(
-            service: DashKitGatt.canService,
-            characteristic: DashKitGatt.controlCharacteristic
-        ), let peripheral = manager.peripheral else {
-            print("[VehicleControl] no connection; cannot send command 0x\(String(opcode, radix: 16))")
-            return false
-        }
+    static func send(_ manager: DashKitBleManager, opcode: Int, value: Int, onRefused: (() -> Void)? = nil) -> Bool {
         print("[VehicleControl] sending control 0x\(String(opcode, radix: 16)) value=\(value & 0xFFFF)")
-        peripheral.writeValue(payload(opcode: opcode, value: value), for: characteristic, type: .withResponse)
-        return true
+        return manager.writeControl(payload(opcode: opcode, value: value), onRefused: onRefused)
     }
 
     static func payload(opcode: Int, value: Int) -> Data {

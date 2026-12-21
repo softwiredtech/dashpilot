@@ -1,11 +1,8 @@
 package com.softwiredtech.dashpilot.ui.controls
 
-import android.bluetooth.BluetoothGatt
-import android.bluetooth.BluetoothGattCharacteristic
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -66,13 +63,11 @@ import com.softwiredtech.dashpilot.ble.FirmwareFeature
 import com.softwiredtech.dashpilot.ble.FirmwareFeatures
 import com.softwiredtech.dashpilot.ble.VehicleControl
 import com.softwiredtech.dashpilot.datasource.DashKitBleManager
-import com.softwiredtech.dashpilot.datasource.GattListener
 import com.softwiredtech.dashpilot.ui.theme.AccentColor
 import com.softwiredtech.dashpilot.ui.theme.DarkColors
 import com.softwiredtech.dashpilot.ui.theme.OnAccentColor
 import androidx.compose.ui.res.stringResource
 import com.softwiredtech.dashpilot.R
-import java.lang.ref.WeakReference
 
 /**
  * Session state shared by the Controls and Home screens, reset per run.
@@ -177,9 +172,19 @@ private fun performTappedChoice(manager: DashKitBleManager?) {
     choice?.perform?.invoke(manager)
 }
 
-/** Sends one user command and reports the result (haptic, error banner). */
-private fun sendCommand(manager: DashKitBleManager?, send: (DashKitBleManager) -> Boolean) {
-    CommandFeedback.report(sent = manager?.let(send) ?: false, manager = manager)
+private fun sendCommand(manager: DashKitBleManager?, opcode: Int, value: Int) {
+    sendCommand(manager) { ble, refused -> VehicleControl.send(ble, opcode, value, refused) }
+}
+
+/** Report dispatch immediately. Only this write can report a later refusal. */
+private fun sendCommand(
+    manager: DashKitBleManager?,
+    demoMode: Boolean = false,
+    send: (DashKitBleManager, () -> Unit) -> Boolean
+): Boolean {
+    val sent = manager?.let { send(it, CommandFeedback::refused) } ?: demoMode
+    CommandFeedback.report(sent, manager)
+    return sent
 }
 
 /**
@@ -191,7 +196,7 @@ private fun sendCommand(manager: DashKitBleManager?, send: (DashKitBleManager) -
  * not report a command that it accepts and then ignores (e.g. a door unlatch in
  * gear), so the app can't show those.
  */
-object CommandFeedback : GattListener {
+object CommandFeedback {
     // The message for the last command that failed, or null.
     var errorRes by mutableStateOf<Int?>(null)
         private set
@@ -202,19 +207,11 @@ object CommandFeedback : GattListener {
 
     private val handler = Handler(Looper.getMainLooper())
     private val clear = Runnable { errorRes = null }
-    // When the last command was sent, while its write response is due.
-    private var sentAt = 0L
-    private var listened = WeakReference<DashKitBleManager>(null)
 
     fun report(sent: Boolean, manager: DashKitBleManager?) {
         lastSent = sent
         if (sent) {
             show(null)
-            if (manager != null && listened.get() !== manager) {
-                manager.addGattListener(this)
-                listened = WeakReference(manager)
-            }
-            sentAt = SystemClock.elapsedRealtime()
         } else {
             // With a manager, the link is up but the write did not go out
             // (e.g. another BLE operation was still running).
@@ -222,16 +219,8 @@ object CommandFeedback : GattListener {
         }
     }
 
-    // A failed write on the control characteristic soon after a command is
-    // that command's answer. No second haptic: one per command.
-    override fun onCharacteristicWrite(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
-        if (characteristic.uuid != VehicleControl.CONTROL_CHAR_UUID || status == BluetoothGatt.GATT_SUCCESS) return
-        handler.post {
-            if (sentAt != 0L && SystemClock.elapsedRealtime() - sentAt < 3_000) {
-                sentAt = 0L
-                show(R.string.control_error_refused)
-            }
-        }
+    fun refused() {
+        show(R.string.control_error_refused)
     }
 
     private fun show(res: Int?) {
@@ -296,10 +285,10 @@ val vehicleControls: List<ControlAction> = listOf(
         displayLabel = { stringResource(R.string.control_battery_preheat_title) },
         choices = listOf(
             ControlChoice(R.string.control_choice_start, R.string.control_battery_preheat_start) { manager ->
-                sendCommand(manager) { VehicleControl.send(it, VehicleControl.CMD_BATTERY_PREHEAT, 1) }
+                sendCommand(manager, VehicleControl.CMD_BATTERY_PREHEAT, 1)
             },
             ControlChoice(R.string.control_choice_stop, R.string.control_battery_preheat_stop) { manager ->
-                sendCommand(manager) { VehicleControl.send(it, VehicleControl.CMD_BATTERY_PREHEAT, 0) }
+                sendCommand(manager, VehicleControl.CMD_BATTERY_PREHEAT, 0)
             },
         ),
     ),
@@ -312,7 +301,7 @@ val vehicleControls: List<ControlAction> = listOf(
         active = { false },
         gestureValue = 4,
         perform = { manager ->
-            sendCommand(manager) { VehicleControl.send(it, VehicleControl.CMD_CLOSURE, VehicleControl.CLOSURE_FRONT_TRUNK) }
+            sendCommand(manager, VehicleControl.CMD_CLOSURE, VehicleControl.CLOSURE_FRONT_TRUNK)
         },
         inGearReasonRes = R.string.control_shift_to_p_open,
         confirmation = ControlConfirmation(
@@ -330,7 +319,7 @@ val vehicleControls: List<ControlAction> = listOf(
         active = { false },
         gestureValue = 5,
         perform = { manager ->
-            sendCommand(manager) { VehicleControl.send(it, VehicleControl.CMD_CLOSURE, VehicleControl.CLOSURE_REAR_TRUNK) }
+            sendCommand(manager, VehicleControl.CMD_CLOSURE, VehicleControl.CLOSURE_REAR_TRUNK)
         },
         inGearReasonRes = R.string.control_shift_to_p_open,
     ),
@@ -346,10 +335,10 @@ val vehicleControls: List<ControlAction> = listOf(
         displayLabel = { stringResource(R.string.control_charge_port_title) },
         choices = listOf(
             ControlChoice(R.string.control_choice_open, R.string.control_charge_port_open_action) { manager ->
-                sendCommand(manager) { VehicleControl.send(it, VehicleControl.CMD_CHARGE_PORT_OPEN, 1) }
+                sendCommand(manager, VehicleControl.CMD_CHARGE_PORT_OPEN, 1)
             },
             ControlChoice(R.string.control_choice_close, R.string.control_charge_port_close_action) { manager ->
-                sendCommand(manager) { VehicleControl.send(it, VehicleControl.CMD_CHARGE_PORT_CLOSE, 1) }
+                sendCommand(manager, VehicleControl.CMD_CHARGE_PORT_CLOSE, 1)
             },
         ),
     ),
@@ -365,10 +354,10 @@ val vehicleControls: List<ControlAction> = listOf(
         displayLabel = { stringResource(R.string.control_mirrors_title) },
         choices = listOf(
             ControlChoice(R.string.control_choice_fold, R.string.control_mirrors_fold) { manager ->
-                sendCommand(manager) { VehicleControl.send(it, VehicleControl.CMD_MIRROR_FOLD, VehicleControl.MIRROR_FOLD) }
+                sendCommand(manager, VehicleControl.CMD_MIRROR_FOLD, VehicleControl.MIRROR_FOLD)
             },
             ControlChoice(R.string.control_choice_unfold, R.string.control_mirrors_unfold) { manager ->
-                sendCommand(manager) { VehicleControl.send(it, VehicleControl.CMD_MIRROR_FOLD, VehicleControl.MIRROR_UNFOLD) }
+                sendCommand(manager, VehicleControl.CMD_MIRROR_FOLD, VehicleControl.MIRROR_UNFOLD)
             },
         ),
     ),
@@ -381,7 +370,7 @@ val vehicleControls: List<ControlAction> = listOf(
         active = { false },
         gestureValue = 7,
         perform = { manager ->
-            sendCommand(manager) { VehicleControl.sendRearFanToggle(it) }
+            sendCommand(manager, send = VehicleControl::sendRearFanToggle)
         }
     ),
     ControlAction(
@@ -392,7 +381,7 @@ val vehicleControls: List<ControlAction> = listOf(
         active = { false },
         gestureValue = 9,
         perform = { manager ->
-            sendCommand(manager) { VehicleControl.sendAcSwingToggle(it) }
+            sendCommand(manager, send = VehicleControl::sendAcSwingToggle)
         }
     ),
     // Momentary: the firmware only acts in reverse and drops the override when
@@ -405,7 +394,7 @@ val vehicleControls: List<ControlAction> = listOf(
         active = { false },
         gestureValue = 8,
         perform = { manager ->
-            sendCommand(manager) { VehicleControl.sendMirrorDipToggle(it) }
+            sendCommand(manager, send = VehicleControl::sendMirrorDipToggle)
         }
     ),
     // Multi-finger tap only: the Controls list has the percentage row instead.
@@ -421,8 +410,7 @@ val vehicleControls: List<ControlAction> = listOf(
         gestureValue = VehicleControl.GESTURE_REGEN_CYCLE,
         perform = { manager ->
             if (ControlsState.regenLimitAvailable) {
-                val sent = if (manager != null) VehicleControl.sendRegenLimitCycle(manager) else ControlsState.demoMode
-                CommandFeedback.report(sent, manager)
+                val sent = sendCommand(manager, ControlsState.demoMode, VehicleControl::sendRegenLimitCycle)
                 if (sent) {
                     ControlsState.regenLimit = VehicleControl.nextRegenLimit(ControlsState.regenLimit)
                 }
@@ -454,7 +442,7 @@ val vehicleControls: List<ControlAction> = listOf(
         active = { false },
         gestureValue = 1,
         perform = { manager ->
-            sendCommand(manager) { VehicleControl.send(it, VehicleControl.CMD_GLOVEBOX, 1) }
+            sendCommand(manager, VehicleControl.CMD_GLOVEBOX, 1)
         }
     )
 )
@@ -468,7 +456,7 @@ private fun unlatchControl(id: String, labelRes: Int, gestureValue: Int, door: I
         active = { false },
         gestureValue = gestureValue,
         perform = { manager ->
-            sendCommand(manager) { VehicleControl.sendDoorUnlatch(it, door) }
+            sendCommand(manager) { ble, refused -> VehicleControl.sendDoorUnlatch(ble, door, refused) }
         },
         inGearReasonRes = R.string.control_shift_to_p_unlatch,
         confirmation = ControlConfirmation(

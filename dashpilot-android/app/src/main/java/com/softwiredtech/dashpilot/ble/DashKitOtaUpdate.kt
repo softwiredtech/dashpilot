@@ -14,6 +14,7 @@ import com.softwiredtech.dashpilot.datasource.GattListener
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
 import com.softwiredtech.dashpilot.R
 
 sealed class OtaState {
@@ -57,7 +58,8 @@ class DashKitOtaUpdate(
     private var statusChar: BluetoothGattCharacteristic? = null
     private var controlChar: BluetoothGattCharacteristic? = null
     private var lastPingAt = 0L
-    private var pingInFlight = false
+    // Cancel can run on the main thread before the BLE callback.
+    private val pendingPing = AtomicReference<Any?>(null)
     @Volatile
     private var uploadFinished = false
 
@@ -114,7 +116,7 @@ class DashKitOtaUpdate(
         dataChar = null
         statusChar = null
         controlChar = null
-        pingInFlight = false
+        pendingPing.set(null)
         uploadFinished = false
         handler.removeCallbacks(rebootTimeoutRunnable)
         _state.value = OtaState.Idle
@@ -190,12 +192,11 @@ class DashKitOtaUpdate(
         characteristic: BluetoothGattCharacteristic,
         status: Int
     ) {
-        if (characteristic.uuid == VehicleControl.CONTROL_CHAR_UUID) {
-            if (!pingInFlight) return
-            pingInFlight = false
-        } else if (characteristic.uuid != OTA_CTRL_UUID && characteristic.uuid != OTA_DATA_UUID) {
-            return
-        }
+        if (characteristic.uuid != OTA_CTRL_UUID && characteristic.uuid != OTA_DATA_UUID) return
+        handleWrite(gatt, characteristic, status)
+    }
+
+    private fun handleWrite(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
         if (status != BluetoothGatt.GATT_SUCCESS) {
             failRejected("Write failed (status $status)")
             return
@@ -227,7 +228,7 @@ class DashKitOtaUpdate(
         dataChar = null
         statusChar = null
         controlChar = null
-        pingInFlight = false
+        pendingPing.set(null)
     }
 
     private fun sendBeginCommand(g: BluetoothGatt) {
@@ -244,7 +245,7 @@ class DashKitOtaUpdate(
         _state.value = OtaState.Uploading(0f)
         firmwareOffset = 0
         lastPingAt = 0L
-        pingInFlight = false
+        pendingPing.set(null)
 
         val ctrl = ctrlChar ?: return
         write(g, ctrl, cmd)
@@ -258,8 +259,16 @@ class DashKitOtaUpdate(
         val now = System.currentTimeMillis()
         if (control != null && now - lastPingAt >= PING_INTERVAL_MS) {
             lastPingAt = now
-            pingInFlight = true
-            write(g, control, VehicleControl.payload(VehicleControl.CMD_PING, 1))
+            val id = Any()
+            pendingPing.set(id)
+            val ping = VehicleControl.payload(VehicleControl.CMD_PING, 1)
+            val sent = manager.writeControl(g, control, ping) { status ->
+                if (!pendingPing.compareAndSet(id, null) || firmware == null) return@writeControl
+                handleWrite(g, control, status)
+            }
+            if (!sent && pendingPing.compareAndSet(id, null)) {
+                failRejected("Could not send the OTA ping")
+            }
             return
         }
 

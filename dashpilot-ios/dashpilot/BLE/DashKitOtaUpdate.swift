@@ -1,6 +1,7 @@
-import Foundation
 import CoreBluetooth
+import Foundation
 import Observation
+import Synchronization
 import UIKit
 
 enum OtaState: Equatable {
@@ -51,7 +52,16 @@ final class DashKitOtaUpdate: DashKitGattListener {
     private static let pingInterval: TimeInterval = 15
     private var controlChar: CBCharacteristic?
     private var lastPingAt = Date.distantPast
-    private var pingInFlight = false
+    // Cancel can run on the main thread before the BLE queue receives the response.
+    private let pendingPing = Mutex<UUID?>(nil)
+
+    private func takePing(_ id: UUID) -> Bool {
+        pendingPing.withLock { current in
+            guard current == id else { return false }
+            current = nil
+            return true
+        }
+    }
 
     // Set synchronously on the BLE queue when the device reports completion;
     // `state` is published on main so it can lag the disconnect that follows.
@@ -108,7 +118,7 @@ final class DashKitOtaUpdate: DashKitGattListener {
         statusChar = nil
         canChar = nil
         controlChar = nil
-        pingInFlight = false
+        pendingPing.withLock { $0 = nil }
         cancelRebootTimeout()
         setState(.idle)
     }
@@ -237,13 +247,14 @@ final class DashKitOtaUpdate: DashKitGattListener {
     }
 
     func onCharacteristicWrite(_ characteristic: CBCharacteristic, error: Error?) {
-        if characteristic.uuid == DashKitGatt.controlCharacteristic {
-            guard pingInFlight else { return }
-            pingInFlight = false
-        } else if characteristic.uuid != DashKitGatt.otaControlCharacteristic,
-                  characteristic.uuid != DashKitGatt.otaDataCharacteristic {
-            return
-        }
+        guard
+            characteristic.uuid == DashKitGatt.otaControlCharacteristic
+                || characteristic.uuid == DashKitGatt.otaDataCharacteristic
+        else { return }
+        handleWrite(characteristic, error: error)
+    }
+
+    private func handleWrite(_ characteristic: CBCharacteristic, error: Error?) {
         if let error {
             print("[DashKitOta] write failed: \(error.localizedDescription)")
             setState(.error(Self.rejectedMessage))
@@ -279,7 +290,7 @@ final class DashKitOtaUpdate: DashKitGattListener {
         canChar = nil
         controlChar = nil
         canWasNotifying = false
-        pingInFlight = false
+        pendingPing.withLock { $0 = nil }
     }
 
     // MARK: - Upload
@@ -298,7 +309,7 @@ final class DashKitOtaUpdate: DashKitGattListener {
         setState(.uploading(0))
         firmwareOffset = 0
         lastPingAt = .distantPast
-        pingInFlight = false
+        pendingPing.withLock { $0 = nil }
         peripheral.writeValue(cmd, for: ctrl, type: .withResponse)
     }
 
@@ -308,9 +319,18 @@ final class DashKitOtaUpdate: DashKitGattListener {
 
         if let controlChar, Date().timeIntervalSince(lastPingAt) >= Self.pingInterval {
             lastPingAt = Date()
-            pingInFlight = true
+            let id = UUID()
+            pendingPing.withLock { $0 = id }
             let ping = VehicleControl.payload(opcode: VehicleControl.cmdPing, value: 1)
-            peripheral.writeValue(ping, for: controlChar, type: .withResponse)
+            let sent = manager.writeControlOnQueue(ping, peripheral: peripheral, characteristic: controlChar) {
+                [weak self] error in
+                guard let self, self.takePing(id), self.firmware != nil else { return }
+                self.handleWrite(controlChar, error: error)
+            }
+            if !sent, takePing(id) {
+                setState(.error(Self.rejectedMessage))
+                resumeCanNotifications()
+            }
             return
         }
 

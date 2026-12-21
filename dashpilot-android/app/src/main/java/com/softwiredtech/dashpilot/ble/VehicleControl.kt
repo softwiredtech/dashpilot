@@ -164,19 +164,19 @@ object VehicleControl {
         send(manager, CMD_SPORT_KICKDOWN_THRESHOLD, percent)
 
     /** Pop one door latch (firmware refuses it in R/N/D or while moving). */
-    fun sendDoorUnlatch(manager: DashKitBleManager, door: Int): Boolean =
-        send(manager, CMD_DOOR_UNLATCH, door)
+    fun sendDoorUnlatch(manager: DashKitBleManager, door: Int, onRefused: () -> Unit): Boolean =
+        send(manager, CMD_DOOR_UNLATCH, door, onRefused)
 
     /** Set the regen limit in percent, or [REGEN_LIMIT_DEFAULT] for the car default. */
     fun sendRegenLimit(manager: DashKitBleManager, percent: Int): Boolean =
         send(manager, CMD_REGEN_LIMIT_SET, percent)
 
     /** Step the regen limit: 0 -> 25 -> 50 -> 75 -> car default (value ignored). */
-    fun sendRegenLimitCycle(manager: DashKitBleManager): Boolean =
-        send(manager, CMD_REGEN_LIMIT_CYCLE, 0)
+    fun sendRegenLimitCycle(manager: DashKitBleManager, onRefused: () -> Unit): Boolean =
+        send(manager, CMD_REGEN_LIMIT_CYCLE, 0, onRefused)
 
-    fun sendAcSwingToggle(manager: DashKitBleManager): Boolean =
-        send(manager, CMD_AC_SWING_TOGGLE, 0)
+    fun sendAcSwingToggle(manager: DashKitBleManager, onRefused: () -> Unit): Boolean =
+        send(manager, CMD_AC_SWING_TOGGLE, 0, onRefused)
 
     fun sendAcSwingSide(manager: DashKitBleManager, side: Int): Boolean =
         send(manager, CMD_AC_SWING_SIDE, side)
@@ -195,12 +195,12 @@ object VehicleControl {
     }
 
     /** Toggle the rear AC fan (firmware flips OFF <-> HIGH; value ignored). */
-    fun sendRearFanToggle(manager: DashKitBleManager): Boolean =
-        send(manager, CMD_REAR_FAN_TOGGLE, 1)
+    fun sendRearFanToggle(manager: DashKitBleManager, onRefused: () -> Unit): Boolean =
+        send(manager, CMD_REAR_FAN_TOGGLE, 1, onRefused)
 
     /** Toggle mirror auto-dip while in reverse (no-op outside reverse; value ignored). */
-    fun sendMirrorDipToggle(manager: DashKitBleManager): Boolean =
-        send(manager, CMD_MIRROR_DIP_TOGGLE, 1)
+    fun sendMirrorDipToggle(manager: DashKitBleManager, onRefused: () -> Unit): Boolean =
+        send(manager, CMD_MIRROR_DIP_TOGGLE, 1, onRefused)
 
     /** Ask the DashKit to reboot (firmware calls esp_restart; value ignored). */
     fun sendReboot(manager: DashKitBleManager): Boolean =
@@ -215,9 +215,9 @@ object VehicleControl {
      * dispatched (not necessarily acknowledged). No-op returning false if the
      * link is down or the control characteristic is unavailable.
      */
-    fun send(manager: DashKitBleManager, opcode: Int, value: Int): Boolean {
+    fun send(manager: DashKitBleManager, opcode: Int, value: Int, onRefused: (() -> Unit)? = null): Boolean {
         Log.d(TAG, "Sending control 0x%02X value=%d".format(opcode, value and 0xFFFF))
-        return manager.writeCommand(SERVICE_UUID, CONTROL_CHAR_UUID, payload(opcode, value), TAG)
+        return manager.writeCommand(SERVICE_UUID, CONTROL_CHAR_UUID, payload(opcode, value), TAG, onRefused)
     }
 
     fun payload(opcode: Int, value: Int): ByteArray {
