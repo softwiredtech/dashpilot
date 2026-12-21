@@ -541,6 +541,9 @@ class ConnectionViewModel : ViewModel() {
         dataSourceType: String,
         userInitiated: Boolean = false,
     ) {
+        val current = _connectionStatus.value
+        if (current !is ConnectionStatus.Disconnected && current !is ConnectionStatus.Error) return
+
         if (dataSourceType == DataSourceType.DASHKIT && !hasBluetoothPermission(context)) {
             val gate = blePermissionGate
             if (gate != null) {
@@ -551,8 +554,8 @@ class ConnectionViewModel : ViewModel() {
             return
         }
 
-        val current = _connectionStatus.value
-        if (current !is ConnectionStatus.Disconnected && current !is ConnectionStatus.Error) return
+        // A failed or dropped link still owns the decoder, collectors and bond receiver.
+        if (_bleManager.value != null) teardownConnection()
 
         if (userInitiated) userSelectedType = dataSourceType
         lastDataSourceType = dataSourceType
@@ -778,12 +781,7 @@ class ConnectionViewModel : ViewModel() {
         )
     }
 
-    /** Connect button on the DashKit tab. Drops the remnants of a failed or
-     * dropped session (an error, or the pairing-window drop) first. */
     fun connectDashKit(context: Context) {
-        val current = _connectionStatus.value
-        if (current !is ConnectionStatus.Disconnected && current !is ConnectionStatus.Error) return
-        if (_bleManager.value != null) teardownConnection()
         connect(context, "", DataSourceType.DASHKIT, userInitiated = true)
     }
 

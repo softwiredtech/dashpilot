@@ -420,9 +420,7 @@ class MainActivity : ComponentActivity() {
                                     dashState = dashStateFlow,
                                     bleManager = manager,
                                     connectionStatus = connectionStatus,
-                                    onConnect = {
-                                        connectionVM.connect(context, "", DataSourceType.DASHKIT, userInitiated = true)
-                                    },
+                                    onConnect = { connectionVM.connectDashKit(context) },
                                     onBack = { navController.popBackStack() }
                                 )
                             }
@@ -441,9 +439,7 @@ class MainActivity : ComponentActivity() {
                                     acSwing = acSwing,
                                     onAcSwingChange = { connectionVM.updateAcSwing(context, it) },
                                     connectionStatus = connectionStatus,
-                                    onConnect = {
-                                        connectionVM.connect(context, "", DataSourceType.DASHKIT, userInitiated = true)
-                                    },
+                                    onConnect = { connectionVM.connectDashKit(context) },
                                     onBack = { navController.popBackStack() }
                                 )
                             }
