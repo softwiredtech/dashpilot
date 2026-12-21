@@ -4,6 +4,12 @@ import UIKit
 
 @Observable
 final class ConnectionViewModel {
+    private let controls: ControlsState
+
+    // A preview streams its own Demo drive, never into the live controls.
+    init(controls: ControlsState = .shared) {
+        self.controls = controls
+    }
 
     /// UserDefaults key for the "onboarding was finished or skipped" flag
     /// (iOS stand-in for the Android bond-state check — iOS cannot ask
@@ -188,9 +194,10 @@ final class ConnectionViewModel {
             // (mirrors Android).
             switch state {
             case .connecting, .disconnected, .error:
-                ControlsState.shared.regenLimit = VehicleControl.regenLimitDefault
-                ControlsState.shared.regenLimitSelectable = true
-                ControlsState.shared.carInGear = false
+                controls.regenLimit = VehicleControl.regenLimitDefault
+                controls.regenLimitSelectable = false
+                FirmwareFeatures.shared.regenSetOpcode = nil
+                controls.carInGear = false
                 if self.connectionStatus != state {
                     self.connectionStatus = state
                 }
@@ -246,11 +253,11 @@ final class ConnectionViewModel {
     /// not persisted and never resent: the firmware drops the limit on its
     /// own (in P, on reboot).
     func setRegenLimit(_ percent: Int) {
-        guard ControlsState.shared.regenLimitAvailable else { return }
+        guard controls.regenLimitAvailable else { return }
         let sent = bleManager.map { VehicleControl.sendRegenLimit($0, percent: percent) }
-            ?? ControlsState.shared.demoMode
+            ?? controls.demoMode
         if sent {
-            ControlsState.shared.regenLimit = percent
+            controls.regenLimit = percent
         }
     }
 
@@ -261,7 +268,7 @@ final class ConnectionViewModel {
         if case .error = connectionStatus { disconnect() }  // drop failed-session remnants
         connectionStatus = .connecting
         activeSourceType = .demo
-        ControlsState.shared.demoMode = true
+        controls.demoMode = true
 
         let ds = DemoDataSource()
         dataSource = ds
@@ -292,10 +299,11 @@ final class ConnectionViewModel {
         bleManager = nil
         activeSourceType = nil
         latestDashState = nil
-        ControlsState.shared.regenLimit = VehicleControl.regenLimitDefault
-        ControlsState.shared.regenLimitSelectable = true
-        ControlsState.shared.carInGear = false
-        ControlsState.shared.demoMode = false
+        controls.regenLimit = VehicleControl.regenLimitDefault
+        controls.regenLimitSelectable = false
+        if controls === ControlsState.shared { FirmwareFeatures.shared.regenSetOpcode = nil }
+        controls.carInGear = false
+        controls.demoMode = false
         connectionStatus = .disconnected
     }
 
@@ -334,14 +342,14 @@ final class ConnectionViewModel {
                 // The firmware drops the regen limit when the car shifts into
                 // P (DI_gear 1), so the app shows the car default from then on.
                 if carState.gear == 1 && lastGear != 1 {
-                    ControlsState.shared.regenLimit = VehicleControl.regenLimitDefault
+                    controls.regenLimit = VehicleControl.regenLimitDefault
                 }
                 lastGear = carState.gear
                 // Other values (0 invalid, 7 not available) keep the last state.
                 if (1...4).contains(carState.gear) {
                     let inGear = carState.gear != 1
-                    if ControlsState.shared.carInGear != inGear {
-                        ControlsState.shared.carInGear = inGear
+                    if controls.carInGear != inGear {
+                        controls.carInGear = inGear
                     }
                 }
                 if self.connectionStatus != .connected &&
