@@ -137,6 +137,21 @@
     <string name="settings_pair_opened">DashKit is open for pairing. Pair the new phone within 2 minutes.</string>
     <string name="settings_pair_opened_countdown">DashKit is open for pairing. Pair the new phone within %1$s.</string>
 
+    <!-- CAN server (Scan My Tesla) -->
+    <string name="settings_section_can_server">Scan My Tesla</string>
+    <string name="settings_can_server_caption">Stream CAN data to the Scan My Tesla app over DashKit\'s own WiFi network. While the CAN server is on, DashKit is not reachable over Bluetooth.</string>
+    <string name="settings_can_server_password_label">WiFi password</string>
+    <string name="settings_can_server_password_hint">8 to 63 characters</string>
+    <string name="settings_can_server_password_invalid">Use 8 to 63 characters, without accented letters or emoji.</string>
+    <string name="settings_can_server_start">Start CAN server</string>
+    <string name="settings_can_server_dialog_title">Start CAN server?</string>
+    <string name="settings_can_server_dialog_body">DashKit will restart in WiFi mode and disconnect from DashPilot. It returns to Bluetooth once no device has been on its WiFi for 5 minutes.</string>
+    <string name="settings_can_server_dialog_confirm">Start</string>
+    <string name="settings_can_server_started">DashKit is restarting in WiFi mode. Join the \"DashKit-XXXX\" WiFi network with the password above, then in Scan My Tesla choose CanServer/S3XY and enter the IP 192.168.4.1.</string>
+    <string name="settings_can_server_unsupported">This DashKit firmware does not support the CAN server.</string>
+    <string name="settings_can_server_failed">Could not start the CAN server.</string>
+    <string name="settings_can_server_not_connected">Connect to DashKit first to start the CAN server</string>
+
     <!-- Onboarding -->
     <string name="onboarding_top_title">Setup</string>
     <string name="onboarding_skip">Skip</string>

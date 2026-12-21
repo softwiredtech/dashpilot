@@ -76,6 +76,9 @@ enum DashKitGatt {
     static let otaControlCharacteristic = CBUUID(string: "CADA0101-CA00-B1E0-B0D6-C000AA0100A1")
     static let otaDataCharacteristic = CBUUID(string: "CADA0102-CA00-B1E0-B0D6-C000AA0100A1")
     static let otaStatusCharacteristic = CBUUID(string: "CADA0103-CA00-B1E0-B0D6-C000AA0100A1")
+
+    static let appService = CBUUID(string: "CADA0200-CA00-B1E0-B0D6-C000AA0100A1")
+    static let appCommandCharacteristic = CBUUID(string: "CADA0201-CA00-B1E0-B0D6-C000AA0100A1")
 }
 
 /// Causes of a DashKit error the person can fix, so screens can offer the
@@ -121,6 +124,8 @@ final class DashKitBleManager: NSObject {
     /// Keepalive interval; the firmware drops the link after 60 s without a
     /// ping (KEEPALIVE_TIMEOUT_S), so this allows a few missed writes.
     private static let pingInterval: TimeInterval = 15
+
+    private static let wifiModeDropWindow: TimeInterval = 10
 
     /// UI-facing state, mirrored from `state` on the main queue.
     private(set) var connectionState: ConnectionStatus = .disconnected
@@ -180,6 +185,15 @@ final class DashKitBleManager: NSObject {
         }
         DispatchQueue.main.async {
             self.pairingWindowEndsAt = Date().addingTimeInterval(Self.pairingWindow)
+        }
+    }
+
+    // DashKit is rebooting into WiFi mode with BLE off; a reconnect scan would only time out.
+    private var wifiModeDropUntil: TimeInterval = 0
+
+    func expectWifiModeDrop() {
+        queue.async { [self] in
+            wifiModeDropUntil = ProcessInfo.processInfo.systemUptime + Self.wifiModeDropWindow
         }
     }
 
@@ -297,13 +311,17 @@ final class DashKitBleManager: NSObject {
         }
     }
 
-    // Call only from the main queue. Each BLE connection has a new characteristic.
-    var otaControl: CBCharacteristic? {
+    // Call only from outside the BLE queue. Each connection has new characteristics.
+    func characteristic(service: CBUUID, characteristic: CBUUID) -> CBCharacteristic? {
         queue.sync {
             guard state == .connected, let peripheral, peripheral.state == .connected else { return nil }
-            return peripheral.services?.first { $0.uuid == DashKitGatt.otaService }?
-                .characteristics?.first { $0.uuid == DashKitGatt.otaControlCharacteristic }
+            return peripheral.services?.first { $0.uuid == service }?
+                .characteristics?.first { $0.uuid == characteristic }
         }
+    }
+
+    var otaControl: CBCharacteristic? {
+        characteristic(service: DashKitGatt.otaService, characteristic: DashKitGatt.otaControlCharacteristic)
     }
 
     func writeOtaPing(peripheral: CBPeripheral, characteristic: CBCharacteristic,
@@ -484,7 +502,7 @@ extension DashKitBleManager: CBCentralManagerDelegate {
         connectTimeoutTask?.cancel()
         connectTimeoutTask = nil
         print("[DashKitBleManager] connected, discovering services")
-        connected.discoverServices([DashKitGatt.canService, DashKitGatt.otaService])
+        connected.discoverServices([DashKitGatt.canService, DashKitGatt.otaService, DashKitGatt.appService])
     }
 
     func centralManager(_ central: CBCentralManager,
@@ -526,6 +544,13 @@ extension DashKitBleManager: CBCentralManagerDelegate {
             // it — stay disconnected; foregrounding the app (or a manual retry)
             // reconnects once the window is over.
             print("[DashKitBleManager] dropped for pairing window; auto-reconnect paused")
+            setState(.disconnected)
+            forEachListener { $0.onDisconnected() }
+            return
+        }
+        if ProcessInfo.processInfo.systemUptime < wifiModeDropUntil {
+            print("[DashKitBleManager] dropped for WiFi mode; auto-reconnect paused")
+            wifiModeDropUntil = 0
             setState(.disconnected)
             forEachListener { $0.onDisconnected() }
             return

@@ -31,6 +31,7 @@ struct DashKitSettingsView: View {
             firmwareInfoSection
             FirmwareUpdateSection(updateManager: updateManager, connected: connected)
             pairingSection
+            CanServerSection(bleManager: bleManager, connected: connected)
             maintenanceSection
         }
         // On connect, read the installed version and check for updates.
@@ -174,6 +175,99 @@ struct DashKitSettingsView: View {
                 Text(rebootStatus)
                     .foregroundColor(mutedText)
                     .dashFont(13)
+            }
+        }
+    }
+}
+
+private struct CanServerSection: View {
+
+    let bleManager: DashKitBleManager
+    let connected: Bool
+
+    @AppStorage("canServerWifiPassword") private var password = ""
+    @State private var control: CanServerControl
+    @State private var showStartDialog = false
+    @FocusState private var passwordFocused: Bool
+
+    init(bleManager: DashKitBleManager, connected: Bool) {
+        self.bleManager = bleManager
+        self.connected = connected
+        _control = State(initialValue: CanServerControl(manager: bleManager))
+    }
+
+    private var passwordValid: Bool {
+        CanServerControl.isValidPassword(password)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionHeader("Scan My Tesla")
+            Text("Stream CAN data to the Scan My Tesla app over DashKit's own WiFi network. While the CAN server is on, DashKit is not reachable over Bluetooth.")
+                .foregroundColor(mutedText)
+                .font(.system(size: 13))
+            Text("WiFi password")
+                .foregroundColor(.white)
+                .font(.system(size: 16))
+            TextField("", text: $password, prompt: Text("8 to 63 characters").foregroundColor(mutedText))
+                .foregroundColor(.white)
+                .font(.system(size: 15, design: .monospaced))
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.done)
+                .focused($passwordFocused)
+                .padding(.horizontal, 12)
+                .frame(height: 44)
+                .background(Color(white: 0.1))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8)
+                        .stroke(password.isEmpty || passwordValid ? Color.clear : errorRed)
+                )
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+            if !password.isEmpty && !passwordValid {
+                Text("Use 8 to 63 characters, without accented letters or emoji.")
+                    .foregroundColor(errorRed)
+                    .font(.system(size: 13))
+            }
+            WideButton(label: "Start CAN server", enabled: connected && passwordValid && control.state != .sending) {
+                passwordFocused = false
+                showStartDialog = true
+            }
+            status
+        }
+        .onAppear { bleManager.addGattListener(control) }
+        .onDisappear { bleManager.removeGattListener(control) }
+        .onChange(of: connected) { _, isConnected in
+            if isConnected { control.reset() }
+        }
+        .alert("Start CAN server?", isPresented: $showStartDialog) {
+            Button("Start") { control.start(password: password) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("DashKit will restart in WiFi mode and disconnect from DashPilot. It returns to Bluetooth once no device has been on its WiFi for 5 minutes.")
+        }
+    }
+
+    @ViewBuilder
+    private var status: some View {
+        switch control.state {
+        case .started:
+            Text("DashKit is restarting in WiFi mode. Join the \"DashKit-XXXX\" WiFi network with the password above, then in Scan My Tesla choose CanServer/S3XY and enter the IP 192.168.4.1.")
+                .foregroundColor(accent)
+                .font(.system(size: 13))
+        case .unsupported:
+            Text("This DashKit firmware does not support the CAN server.")
+                .foregroundColor(errorRed)
+                .font(.system(size: 13))
+        case .failed:
+            Text("Could not start the CAN server.")
+                .foregroundColor(errorRed)
+                .font(.system(size: 13))
+        case .idle, .sending:
+            if !connected {
+                Text("Connect to DashKit first to start the CAN server")
+                    .foregroundColor(mutedText)
+                    .font(.system(size: 13))
             }
         }
     }
