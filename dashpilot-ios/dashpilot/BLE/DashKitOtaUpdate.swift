@@ -85,19 +85,9 @@ final class DashKitOtaUpdate: DashKitGattListener {
         self.manager = manager
     }
 
-    // CoreBluetooth invalidates the characteristics on disconnect, even for the same peripheral.
-    private var connectedControl: CBCharacteristic? {
-        guard manager.connectionState == .connected else { return nil }
-        let control = manager.characteristic(
-            service: DashKitGatt.otaService,
-            characteristic: DashKitGatt.otaControlCharacteristic
-        )
-        return control?.service?.peripheral?.state == .connected ? control : nil
-    }
-
     func installSession() -> CBCharacteristic? {
         guard state == .idle, manager.connectionState == .connected, manager.parkSignal.isParked else { return nil }
-        guard let session = connectedControl else {
+        guard let session = manager.otaControl else {
             state = .error(Self.rejectedMessage)
             return nil
         }
@@ -105,7 +95,7 @@ final class DashKitOtaUpdate: DashKitGattListener {
     }
 
     private func validate(_ session: CBCharacteristic) -> Bool {
-        guard session === connectedControl else {
+        guard session === manager.otaControl else {
             reset(.error(String(localized: "The connection to DashKit was lost. Stay near DashKit and try again.")))
             return false
         }

@@ -291,6 +291,15 @@ final class DashKitBleManager: NSObject {
         }
     }
 
+    // Call only from the main queue. Each BLE connection has a new characteristic.
+    var otaControl: CBCharacteristic? {
+        queue.sync {
+            guard state == .connected, let peripheral, peripheral.state == .connected else { return nil }
+            return peripheral.services?.first { $0.uuid == DashKitGatt.otaService }?
+                .characteristics?.first { $0.uuid == DashKitGatt.otaControlCharacteristic }
+        }
+    }
+
     func writeOtaPing(peripheral: CBPeripheral, characteristic: CBCharacteristic,
                       completion: @escaping (Error?) -> Void) -> Bool {
         let ping = VehicleControl.payload(opcode: VehicleControl.cmdPing, value: 1)
