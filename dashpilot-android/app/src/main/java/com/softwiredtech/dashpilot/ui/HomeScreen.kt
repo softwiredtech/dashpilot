@@ -287,26 +287,25 @@ private fun LandscapeContent(
     onDrive: () -> Unit,
     driveEnabled: Boolean,
 ) {
-    // Exactly one screen tall, so landscape never scrolls: the connection
-    // header sits on top as in portrait and the grid takes what is left (its
-    // tiles switch to a compact layout when that is little).
+    // The two-row grid fits one screen. Stacked widgets need their full height so the outer column can scroll.
+    val fillHeight = LocalDensity.current.fontScale < LargeFontScale
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(minHeight)
+            .then(if (fillHeight) Modifier.height(minHeight) else Modifier)
     ) {
         ConnectionStatusBar(connectionStatus, activeSourceType, onConnectDashKit)
         Spacer(modifier = Modifier.height(GridGap))
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
+                .then(if (fillHeight) Modifier.weight(1f) else Modifier),
             horizontalArrangement = Arrangement.spacedBy(ScreenPadding)
         ) {
             WidgetGrid(
                 car = car,
                 useImperial = useImperial,
-                fillHeight = true,
+                fillHeight = fillHeight,
                 onBattery = onBattery,
                 onClimate = onClimate,
                 modifier = Modifier
