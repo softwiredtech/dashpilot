@@ -1,7 +1,6 @@
 import CoreBluetooth
 import Foundation
 import Observation
-import Synchronization
 import UIKit
 
 enum OtaState: Equatable {
@@ -10,6 +9,15 @@ enum OtaState: Equatable {
     case uploading(Float)
     case rebooting
     case error(String)
+
+    // DashKit can commit the image as soon as we submit the last chunk.
+    var canCancel: Bool {
+        switch self {
+        case .connecting: return true
+        case .uploading(let progress): return progress < 1
+        case .idle, .rebooting, .error: return false
+        }
+    }
 }
 
 /// BLE firmware upload to the DashKit's OTA service (port of the Android
@@ -23,7 +31,9 @@ enum OtaState: Equatable {
 @Observable
 final class DashKitOtaUpdate: DashKitGattListener {
 
-    private(set) var state: OtaState = .idle
+    private(set) var state: OtaState = .idle {
+        didSet { updateBackgroundTask(for: state) }
+    }
 
     @ObservationIgnored
     var onCompleted: (() -> Void)?
@@ -33,8 +43,7 @@ final class DashKitOtaUpdate: DashKitGattListener {
 
     private let manager: DashKitBleManager
 
-    // Mutated only on the manager's BLE queue (listener callbacks) once the
-    // upload is running.
+    // The main queue serializes the last write with Cancel and the Park check with Begin.
     private var firmware: Data?
     private var firmwareOffset = 0
     private var peripheral: CBPeripheral?
@@ -52,20 +61,8 @@ final class DashKitOtaUpdate: DashKitGattListener {
     private static let pingInterval: TimeInterval = 15
     private var controlChar: CBCharacteristic?
     private var lastPingAt = Date.distantPast
-    // Cancel can run on the main thread before the BLE queue receives the response.
-    private let pendingPing = Mutex<UUID?>(nil)
+    private var pendingPing: UUID?
 
-    private func takePing(_ id: UUID) -> Bool {
-        pendingPing.withLock { current in
-            guard current == id else { return false }
-            current = nil
-            return true
-        }
-    }
-
-    // Set synchronously on the BLE queue when the device reports completion;
-    // `state` is published on main so it can lag the disconnect that follows.
-    private var rebooting = false
     private var uploadFinished = false
 
     /// How long to wait for DashKit to come back after the update. A reboot
@@ -88,59 +85,101 @@ final class DashKitOtaUpdate: DashKitGattListener {
         self.manager = manager
     }
 
-    func start(firmware fw: Data) {
+    // CoreBluetooth invalidates the characteristics on disconnect, even for the same peripheral.
+    private var connectedControl: CBCharacteristic? {
+        guard manager.connectionState == .connected else { return nil }
+        let control = manager.characteristic(
+            service: DashKitGatt.otaService,
+            characteristic: DashKitGatt.otaControlCharacteristic
+        )
+        return control?.service?.peripheral?.state == .connected ? control : nil
+    }
+
+    func installSession() -> CBCharacteristic? {
+        guard state == .idle, manager.connectionState == .connected, manager.parkSignal.isParked else { return nil }
+        guard let session = connectedControl else {
+            state = .error(Self.rejectedMessage)
+            return nil
+        }
+        return session
+    }
+
+    private func validate(_ session: CBCharacteristic) -> Bool {
+        guard session === connectedControl else {
+            reset(.error(String(localized: "The connection to DashKit was lost. Stay near DashKit and try again.")))
+            return false
+        }
+        guard manager.parkSignal.isParked else {
+            reset(.error(String(localized: "Shift to Park to update DashKit.")))
+            return false
+        }
+        return true
+    }
+
+    func start(firmware fw: Data, session: CBCharacteristic) {
+        guard state == .idle else { return }
         guard !fw.isEmpty else {
-            setState(.error(String(localized: "The firmware file is empty.")))
+            state = .error(String(localized: "The firmware file is empty."))
+            return
+        }
+        manager.addGattListener(self)
+        guard validate(session) else { return }
+        guard let service = session.service, let peripheral = service.peripheral,
+            let status = service.characteristics?.first(where: { $0.uuid == DashKitGatt.otaStatusCharacteristic }),
+            let data = service.characteristics?.first(where: { $0.uuid == DashKitGatt.otaDataCharacteristic })
+        else {
+            reset(.error(Self.rejectedMessage))
             return
         }
         firmware = fw
         firmwareOffset = 0
-        rebooting = false
-        uploadFinished = false
+        self.peripheral = peripheral
+        ctrlChar = session
+        dataChar = data
+        statusChar = status
+        let canService = peripheral.services?.first { $0.uuid == DashKitGatt.canService }
+        canChar = canService?.characteristics?.first { $0.uuid == DashKitGatt.canCharacteristic }
+        controlChar = canService?.characteristics?.first { $0.uuid == DashKitGatt.controlCharacteristic }
         manager.suppressPings = true
-        setState(.connecting)
-        // If already connected the manager replays onServicesReady right away;
-        // otherwise kick off a connection.
-        manager.addGattListener(self)
-        manager.connect()
+        state = .connecting
+        peripheral.setNotifyValue(true, for: status)
     }
 
     func cancel() {
+        if state.canCancel { reset() }
+    }
+
+    func dismissError() {
+        if case .error = state { reset() }
+    }
+
+    func dispose() {
+        reset()
+    }
+
+    private func reset(_ next: OtaState = .idle) {
         manager.removeGattListener(self)
+        rebootTimeoutTask?.cancel()
+        rebootTimeoutTask = nil
+        if canWasNotifying, let peripheral, peripheral.state == .connected, let canChar {
+            peripheral.setNotifyValue(true, for: canChar)
+        }
+        clearTransfer()
+        state = next
+    }
+
+    private func clearTransfer() {
         manager.suppressPings = false
-        rebooting = false
         uploadFinished = false
-        resumeCanNotifications()
         firmware = nil
         peripheral = nil
         ctrlChar = nil
         dataChar = nil
         statusChar = nil
         canChar = nil
-        controlChar = nil
-        pendingPing.withLock { $0 = nil }
-        cancelRebootTimeout()
-        setState(.idle)
-    }
-
-    private func resumeCanNotifications() {
-        if canWasNotifying, let peripheral, let canChar {
-            peripheral.setNotifyValue(true, for: canChar)
-        }
         canWasNotifying = false
-    }
-
-    // Keeps a specific failure from being replaced by the drop that follows.
-    private var isError: Bool {
-        if case .error = state { return true }
-        return false
-    }
-
-    private func setState(_ newState: OtaState) {
-        DispatchQueue.main.async {
-            self.state = newState
-            self.updateBackgroundTask(for: newState)
-        }
+        controlChar = nil
+        pendingPing = nil
     }
 
     private func updateBackgroundTask(for state: OtaState) {
@@ -161,142 +200,84 @@ final class DashKitOtaUpdate: DashKitGattListener {
         backgroundTask = .invalid
     }
 
-    // Called on the BLE queue right after `.rebooting` is published; the hop
-    // to main keeps the timer behind that state change.
-    private func startRebootTimeout() {
-        DispatchQueue.main.async { [self] in
-            rebootTimeoutTask?.cancel()
-            let task = DispatchWorkItem { [weak self] in self?.rebootTimedOut() }
-            rebootTimeoutTask = task
-            DispatchQueue.main.asyncAfter(deadline: .now() + Self.rebootTimeout, execute: task)
+    private func enterRebooting() {
+        clearTransfer()
+        state = .rebooting
+        onUploaded?()
+        let task = DispatchWorkItem { [weak self] in
+            guard let self, self.state == .rebooting else { return }
+            self.reset(.error(String(localized: "DashKit didn't reconnect after the update. Check that it has power.")))
         }
-    }
-
-    private func cancelRebootTimeout() {
-        DispatchQueue.main.async { [self] in
-            rebootTimeoutTask?.cancel()
-            rebootTimeoutTask = nil
-        }
-    }
-
-    private func rebootTimedOut() {
-        rebootTimeoutTask = nil
-        guard state == .rebooting else { return }
-        print("[DashKitOta] DashKit did not reconnect within \(Int(Self.rebootTimeout)) s after the update")
-        manager.removeGattListener(self)
-        rebooting = false
-        uploadFinished = false
-        state = .error(String(localized: "DashKit didn't reconnect after the update. Check that it has power."))
+        rebootTimeoutTask = task
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.rebootTimeout, execute: task)
     }
 
     // MARK: - DashKitGattListener (called on the manager's BLE queue)
 
     func onServicesReady(_ peripheral: CBPeripheral) {
-        if rebooting {
-            // The DashKit came back on the new firmware: the update is done.
-            rebooting = false
-            manager.removeGattListener(self)
-            cancelRebootTimeout()
-            setState(.idle)
+        DispatchQueue.main.async { [self] in
+            // A reconnect can complete a reboot, but must never start a transfer.
+            guard state == .rebooting else { return }
+            reset()
             onCompleted?()
-            return
         }
-        // A reconnect after a failed upload: nothing to send, and pausing the
-        // CAN stream here would stop the live data.
-        guard firmware != nil else { return }
-        guard let service = peripheral.services?.first(where: { $0.uuid == DashKitGatt.otaService }) else {
-            print("[DashKitOta] OTA service not found on device")
-            setState(.error(Self.rejectedMessage))
-            return
-        }
-        self.peripheral = peripheral
-        ctrlChar = service.characteristics?.first { $0.uuid == DashKitGatt.otaControlCharacteristic }
-        dataChar = service.characteristics?.first { $0.uuid == DashKitGatt.otaDataCharacteristic }
-        statusChar = service.characteristics?.first { $0.uuid == DashKitGatt.otaStatusCharacteristic }
-        guard let statusChar, ctrlChar != nil, dataChar != nil else {
-            print("[DashKitOta] OTA characteristics not found")
-            setState(.error(Self.rejectedMessage))
-            return
-        }
-        let canService = peripheral.services?.first { $0.uuid == DashKitGatt.canService }
-        canChar = canService?.characteristics?.first { $0.uuid == DashKitGatt.canCharacteristic }
-        controlChar = canService?.characteristics?.first { $0.uuid == DashKitGatt.controlCharacteristic }
-        if let canChar, canChar.isNotifying {
-            canWasNotifying = true
-            peripheral.setNotifyValue(false, for: canChar)
-            print("[DashKitOta] paused CAN notifications for the upload")
-        }
-        peripheral.setNotifyValue(true, for: statusChar)
-        print("[DashKitOta] OTA service ready, subscribing to status")
     }
 
     func onNotificationStateUpdated(_ characteristic: CBCharacteristic, error: Error?) {
-        guard characteristic.uuid == DashKitGatt.otaStatusCharacteristic else { return }
-        if let error {
-            print("[DashKitOta] failed to enable OTA notifications: \(error.localizedDescription)")
-            setState(.error(Self.rejectedMessage))
-            resumeCanNotifications()
-            return
+        DispatchQueue.main.async { [self] in
+            guard state == .connecting, characteristic === statusChar else { return }
+            guard error == nil, characteristic.isNotifying else {
+                reset(.error(Self.rejectedMessage))
+                return
+            }
+            sendBeginCommand()
         }
-        sendBeginCommand()
     }
 
     func onCharacteristicChanged(_ characteristic: CBCharacteristic, value: Data) {
         guard characteristic.uuid == DashKitGatt.otaStatusCharacteristic else { return }
-        handleStatusNotification(value)
+        DispatchQueue.main.async { [self] in
+            guard case .uploading = state, characteristic === statusChar else { return }
+            handleStatusNotification(value)
+        }
     }
 
     func onCharacteristicWrite(_ characteristic: CBCharacteristic, error: Error?) {
-        guard
-            characteristic.uuid == DashKitGatt.otaControlCharacteristic
-                || characteristic.uuid == DashKitGatt.otaDataCharacteristic
-        else { return }
-        handleWrite(characteristic, error: error)
-    }
-
-    private func handleWrite(_ characteristic: CBCharacteristic, error: Error?) {
-        if let error {
-            print("[DashKitOta] write failed: \(error.localizedDescription)")
-            setState(.error(Self.rejectedMessage))
-            resumeCanNotifications()
-            return
+        DispatchQueue.main.async { [self] in
+            guard case .uploading = state else { return }
+            guard characteristic === ctrlChar || characteristic === dataChar else { return }
+            if let error {
+                print("[DashKitOta] write failed: \(error.localizedDescription)")
+                reset(.error(Self.rejectedMessage))
+                return
+            }
+            if characteristic === dataChar, let fw = firmware, firmwareOffset >= fw.count {
+                uploadFinished = true
+            }
+            sendNextChunk()
         }
-        if characteristic.uuid == DashKitGatt.otaDataCharacteristic,
-           let fw = firmware, firmwareOffset >= fw.count {
-            uploadFinished = true
-        }
-        sendNextChunk()
     }
 
     func onDisconnected() {
-        // Rebooting expects this drop; the listener stays registered so the
-        // reconnect's onServicesReady can clear the completed state.
-        if uploadFinished, !rebooting {
-            print("[DashKitOta] link dropped after the last chunk; treating as reboot")
-            rebooting = true
-            setState(.rebooting)
-            startRebootTimeout()
-            onUploaded?()
-        } else if !rebooting, state != .idle, !isError {
-            print("[DashKitOta] disconnected during the update")
-            setState(.error(String(localized: "The connection to DashKit was lost. Stay near DashKit and try again.")))
+        DispatchQueue.main.async { [self] in
+            // The device can restart before it sends the final status notification.
+            if uploadFinished {
+                enterRebooting()
+            } else if firmware != nil {
+                reset(.error(String(localized: "The connection to DashKit was lost. Stay near DashKit and try again.")))
+            }
         }
-        manager.suppressPings = false
-        firmware = nil
-        peripheral = nil
-        ctrlChar = nil
-        dataChar = nil
-        statusChar = nil
-        canChar = nil
-        controlChar = nil
-        canWasNotifying = false
-        pendingPing.withLock { $0 = nil }
     }
 
     // MARK: - Upload
 
     private func sendBeginCommand() {
-        guard let fw = firmware, let peripheral, let ctrl = ctrlChar else { return }
+        guard let fw = firmware, let peripheral, let ctrl = ctrlChar, validate(ctrl) else { return }
+        // Keep the gear signal live until the final Park check.
+        if let canChar, canChar.isNotifying {
+            canWasNotifying = true
+            peripheral.setNotifyValue(false, for: canChar)
+        }
         let size = fw.count
         let cmd = Data([
             0x01,
@@ -306,10 +287,10 @@ final class DashKitOtaUpdate: DashKitGattListener {
             UInt8((size >> 24) & 0xFF)
         ])
         print("[DashKitOta] sending OTA Begin: \(size) bytes")
-        setState(.uploading(0))
+        state = .uploading(0)
         firmwareOffset = 0
         lastPingAt = .distantPast
-        pendingPing.withLock { $0 = nil }
+        pendingPing = nil
         peripheral.writeValue(cmd, for: ctrl, type: .withResponse)
     }
 
@@ -319,18 +300,15 @@ final class DashKitOtaUpdate: DashKitGattListener {
 
         if let controlChar, Date().timeIntervalSince(lastPingAt) >= Self.pingInterval {
             lastPingAt = Date()
-            let id = UUID()
-            pendingPing.withLock { $0 = id }
-            let ping = VehicleControl.payload(opcode: VehicleControl.cmdPing, value: 1)
-            let sent = manager.writeControlOnQueue(ping, peripheral: peripheral, characteristic: controlChar) {
-                [weak self] error in
-                guard let self, self.takePing(id), self.firmware != nil else { return }
-                self.handleWrite(controlChar, error: error)
+            let token = UUID()
+            pendingPing = token
+            let sent = manager.writeOtaPing(peripheral: peripheral, characteristic: controlChar) { [weak self] error in
+                guard let self, pendingPing == token else { return }
+                pendingPing = nil
+                if error == nil { sendNextChunk() }
+                else { reset(.error(Self.rejectedMessage)) }
             }
-            if !sent, takePing(id) {
-                setState(.error(Self.rejectedMessage))
-                resumeCanNotifications()
-            }
+            if !sent { reset(.error(Self.rejectedMessage)) }
             return
         }
 
@@ -341,7 +319,7 @@ final class DashKitOtaUpdate: DashKitGattListener {
         let chunk = fw.subdata(in: firmwareOffset..<(firmwareOffset + chunkSize))
         firmwareOffset += chunkSize
 
-        setState(.uploading(Float(firmwareOffset) / Float(fw.count)))
+        state = .uploading(Float(firmwareOffset) / Float(fw.count))
         peripheral.writeValue(chunk, for: data, type: .withResponse)
     }
 
@@ -358,21 +336,11 @@ final class DashKitOtaUpdate: DashKitGattListener {
             }
         case 0x02:
             print("[DashKitOta] OTA complete, device rebooting")
-            rebooting = true
-            setState(.rebooting)
-            startRebootTimeout()
-            manager.suppressPings = false
-            firmware = nil
-            onUploaded?()
+            enterRebooting()
         case 0xFF:
             let errCode = value.count > 1 ? value[1] : 0
             print("[DashKitOta] OTA error from device: 0x\(String(errCode, radix: 16))")
-            setState(.error(Self.rejectedMessage))
-            manager.removeGattListener(self)
-            manager.suppressPings = false
-            uploadFinished = false
-            resumeCanNotifications()
-            firmware = nil
+            reset(.error(Self.rejectedMessage))
         default:
             break
         }

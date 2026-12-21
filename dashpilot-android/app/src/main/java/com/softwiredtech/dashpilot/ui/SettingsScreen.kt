@@ -1150,11 +1150,10 @@ private fun FirmwareUpdateSection(updateManager: FirmwareUpdateManager, connecte
     val checkState by updateManager.check.collectAsState()
     val downloadProgress by updateManager.downloadProgress.collectAsState()
     val localFirmware by updateManager.localFirmware.collectAsState()
-    // Updating while driving is unsafe (DashKit restarts at the end), so
-    // installs wait for Park.
-    val carInGear = ControlsState.carInGear
-    val confirmInstall = remember { mutableStateOf<FirmwareManifest?>(null) }
-    val showCancelDialog = remember { mutableStateOf(false) }
+    val canInstall = connected && ControlsState.isParked
+    val canCancel = downloadProgress != null || otaState.canCancel
+    val confirmInstall = remember(updateManager, canInstall) { mutableStateOf<FirmwareManifest?>(null) }
+    val showCancelDialog = remember(updateManager, canCancel) { mutableStateOf(false) }
     val onCancelUpdate = { showCancelDialog.value = true }
 
     SectionHeader(stringResource(R.string.settings_section_firmware))
@@ -1191,7 +1190,7 @@ private fun FirmwareUpdateSection(updateManager: FirmwareUpdateManager, connecte
         // Try Again goes back to the update check, which offers the install
         // again (or reports the new version if the update did land).
         uploadActive -> OtaStatus(otaState, onCancel = onCancelUpdate, onRetry = {
-            updateManager.cancel()
+            updateManager.dismissError()
             scope.launch { updateManager.checkForUpdate() }
         })
         else -> {
@@ -1223,7 +1222,7 @@ private fun FirmwareUpdateSection(updateManager: FirmwareUpdateManager, connecte
                             if (localFirmware) R.string.settings_firmware_install_published
                             else R.string.settings_firmware_install
                         ),
-                        enabled = !carInGear,
+                        enabled = canInstall,
                         onClick = { confirmInstall.value = check.manifest }
                     )
                 }
@@ -1256,9 +1255,9 @@ private fun FirmwareUpdateSection(updateManager: FirmwareUpdateManager, connecte
             Spacer(modifier = Modifier.height(8.dp))
             LocalFirmwareInstall(
                 updateManager,
-                connected && checkState !is FirmwareUpdateManager.Check.Checking && !carInGear
+                canInstall && checkState !is FirmwareUpdateManager.Check.Checking
             )
-            if (connected && carInGear) {
+            if (connected && !canInstall) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     stringResource(R.string.settings_firmware_shift_to_park),
@@ -1277,7 +1276,7 @@ private fun FirmwareUpdateSection(updateManager: FirmwareUpdateManager, connecte
             confirmButton = {
                 TextButton(onClick = {
                     confirmInstall.value = null
-                    if (!ControlsState.carInGear) updateManager.install(manifest)
+                    updateManager.install(manifest)
                 }) {
                     Text(stringResource(R.string.settings_firmware_install_dialog_confirm))
                 }
@@ -1373,10 +1372,10 @@ private class PickedFirmware(val name: String, val bytes: ByteArray)
 private fun LocalFirmwareInstall(updateManager: FirmwareUpdateManager, enabled: Boolean) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val picked = remember { mutableStateOf<PickedFirmware?>(null) }
+    val picked = remember(updateManager, enabled) { mutableStateOf<PickedFirmware?>(null) }
 
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+        if (uri == null || !enabled) return@rememberLauncherForActivityResult
         scope.launch {
             val firmware = withContext(Dispatchers.IO) { readFirmware(context, uri) }
             if (firmware == null) {
@@ -1419,10 +1418,8 @@ private fun LocalFirmwareInstall(updateManager: FirmwareUpdateManager, enabled: 
             confirmButton = {
                 TextButton(onClick = {
                     picked.value = null
-                    if (!updateManager.installLocal(firmware.bytes)) {
-                        android.widget.Toast.makeText(
-                            context, context.getString(R.string.fw_error_not_firmware), android.widget.Toast.LENGTH_LONG
-                        ).show()
+                    updateManager.installLocal(firmware.bytes)?.let { error ->
+                        android.widget.Toast.makeText(context, error, android.widget.Toast.LENGTH_LONG).show()
                     }
                 }) {
                     Text(stringResource(R.string.settings_firmware_file_dialog_confirm))
@@ -1483,8 +1480,10 @@ private fun OtaStatus(otaState: OtaState, onCancel: () -> Unit, onRetry: () -> U
                 color = DarkColors.TextMuted,
                 fontSize = 13.sp
             )
-            Spacer(modifier = Modifier.height(8.dp))
-            CancelUpdateButton(onCancel)
+            if (state.canCancel) {
+                Spacer(modifier = Modifier.height(8.dp))
+                CancelUpdateButton(onCancel)
+            }
         }
         is OtaState.Rebooting -> {
             Text(

@@ -1,5 +1,6 @@
-import Foundation
+import CoreBluetooth
 import CryptoKit
+import Foundation
 import Observation
 
 /// A single firmware release as described by the update manifest hosted on the
@@ -98,6 +99,7 @@ final class FirmwareUpdateManager {
     var installedVersion: String? { versionReader.version }
 
     var otaInProgress: Bool { downloading || otaActive }
+    var canCancel: Bool { downloading || otaState.canCancel }
 
     private var otaActive: Bool {
         switch ota.state {
@@ -113,11 +115,9 @@ final class FirmwareUpdateManager {
             Task { @MainActor in await self?.checkForUpdate() }
         }
         ota.onUploaded = { [weak self] in
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.localFirmware = self.uploadingLocal
-                UserDefaults.standard.set(self.uploadingLocal, forKey: Self.localFirmwareKey)
-            }
+            guard let self else { return }
+            self.localFirmware = self.uploadingLocal
+            UserDefaults.standard.set(self.uploadingLocal, forKey: Self.localFirmwareKey)
         }
     }
 
@@ -157,13 +157,13 @@ final class FirmwareUpdateManager {
     /// the download too.
     @MainActor
     func install(_ manifest: FirmwareManifest) {
-        guard !disposed, !downloading, otaState == .idle else { return }
+        guard !disposed, !downloading, let session = ota.installSession() else { return }
         downloading = true
-        installTask = Task { await download(manifest) }
+        installTask = Task { await download(manifest, session: session) }
     }
 
     @MainActor
-    private func download(_ manifest: FirmwareManifest) async {
+    private func download(_ manifest: FirmwareManifest, session: CBCharacteristic) async {
         guard !Task.isCancelled else { return }
         defer {
             // A new install can own these fields after cancellation.
@@ -185,7 +185,7 @@ final class FirmwareUpdateManager {
                 }
             }
             uploadingLocal = false
-            ota.start(firmware: bytes)
+            ota.start(firmware: bytes, session: session)
         } catch {
             // Cancel Update stops the download on purpose: nothing to report.
             guard !Task.isCancelled else { return }
@@ -195,26 +195,35 @@ final class FirmwareUpdateManager {
     }
 
     @MainActor
-    func installLocal(_ bytes: Data) -> Bool {
-        guard bytes.first == Self.espImageMagic else { return false }
+    func installLocal(_ bytes: Data) -> String? {
+        guard !disposed, !downloading, let session = ota.installSession() else { return nil }
+        guard bytes.first == Self.espImageMagic else {
+            return String(localized: "The selected file is not a DashKit firmware image")
+        }
         uploadingLocal = true
-        ota.start(firmware: bytes)
-        return true
+        ota.start(firmware: bytes, session: session)
+        return nil
     }
 
     func cancel() {
+        cancelDownload()
+        ota.cancel()
+    }
+
+    private func cancelDownload() {
         installTask?.cancel()
         installTask = nil
         downloading = false
-        ota.cancel()
+    }
+
+    func dismissError() {
+        ota.dismissError()
     }
 
     func dispose() {
         disposed = true
-        installTask?.cancel()
-        installTask = nil
-        downloading = false
-        ota.cancel()
+        cancelDownload()
+        ota.dispose()
         versionReader.dispose()
     }
 }

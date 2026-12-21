@@ -1,5 +1,6 @@
 package com.softwiredtech.dashpilot.ble
 
+import android.bluetooth.BluetoothGatt
 import android.content.Context
 import android.util.Log
 import com.softwiredtech.dashpilot.api.FirmwareManifest
@@ -117,12 +118,17 @@ class FirmwareUpdateManager(
      * [cancel] stops the download too.
      */
     fun install(manifest: FirmwareManifest) {
-        if (!scope.isActive || installJob != null || otaState.value != OtaState.Idle) return
+        val session = installSession() ?: return
         _downloadProgress.value = 0f
-        installJob = scope.launch { download(manifest) }
+        installJob = scope.launch { download(manifest, session) }
     }
 
-    private suspend fun download(manifest: FirmwareManifest) {
+    private fun installSession(): BluetoothGatt? {
+        if (!scope.isActive || installJob != null || otaState.value != OtaState.Idle) return null
+        return ota.installSession()
+    }
+
+    private suspend fun download(manifest: FirmwareManifest, session: BluetoothGatt) {
         val job = currentCoroutineContext().job
         try {
             val bytes = FirmwareUpdateRepository.downloadBinary(manifest.url) { progress ->
@@ -143,7 +149,7 @@ class FirmwareUpdateManager(
                 }
             }
             uploadingLocal = false
-            ota.start(bytes)
+            ota.start(bytes, session)
         } catch (e: CancellationException) {
             // Cancel Update stops the download on purpose: nothing to report.
             throw e
@@ -159,23 +165,32 @@ class FirmwareUpdateManager(
         }
     }
 
-    fun installLocal(bytes: ByteArray): Boolean {
-        if (bytes.firstOrNull() != ESP_IMAGE_MAGIC) return false
+    /** Return a file error only if the selected image is invalid. */
+    fun installLocal(bytes: ByteArray): Int? {
+        val session = installSession() ?: return null
+        if (bytes.firstOrNull() != ESP_IMAGE_MAGIC) return R.string.fw_error_not_firmware
         uploadingLocal = true
-        ota.start(bytes)
-        return true
+        ota.start(bytes, session)
+        return null
     }
 
     fun cancel() {
+        cancelDownload()
+        ota.cancel()
+    }
+
+    private fun cancelDownload() {
         installJob?.cancel()
         installJob = null
-        ota.cancel()
         _downloadProgress.value = null
     }
 
+    fun dismissError() = ota.dismissError()
+
     fun dispose() {
+        cancelDownload()
         scope.cancel()
-        ota.cancel()
+        ota.dispose()
         versionReader.dispose()
     }
 

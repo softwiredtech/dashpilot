@@ -291,8 +291,17 @@ final class DashKitBleManager: NSObject {
         }
     }
 
-    /// OTA also writes pings, but already runs on the BLE queue.
-    func writeControlOnQueue(
+    func writeOtaPing(peripheral: CBPeripheral, characteristic: CBCharacteristic,
+                      completion: @escaping (Error?) -> Void) -> Bool {
+        let ping = VehicleControl.payload(opcode: VehicleControl.cmdPing, value: 1)
+        return queue.sync {
+            writeControlOnQueue(ping, peripheral: peripheral, characteristic: characteristic) { error in
+                DispatchQueue.main.async { completion(error) }
+            }
+        }
+    }
+
+    private func writeControlOnQueue(
         _ payload: Data, peripheral: CBPeripheral, characteristic: CBCharacteristic,
         completion: @escaping (Error?) -> Void
     ) -> Bool {

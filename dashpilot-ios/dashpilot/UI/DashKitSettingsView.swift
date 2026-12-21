@@ -197,9 +197,7 @@ private struct FirmwareUpdateSection: View {
     @State private var confirmInstall: FirmwareManifest?
     @State private var showCancelConfirm = false
 
-    /// Updating while driving is unsafe (DashKit restarts at the end), so
-    /// installs wait for Park.
-    private var carInGear: Bool { ControlsState.shared.carInGear }
+    private var canInstall: Bool { connected && ControlsState.shared.isParked }
 
     /// While an upload is in progress (or just finished), show only OTA status.
     private var uploadActive: Bool {
@@ -229,11 +227,15 @@ private struct FirmwareUpdateSection: View {
                         .foregroundColor(mutedText)
                         .dashFont(13)
                 }
-                WideButton(label: "Install firmware from file", enabled: connected && updateManager.check != .checking && !carInGear, style: .secondary) {
+                WideButton(
+                    label: "Install firmware from file",
+                    enabled: canInstall && updateManager.check != .checking,
+                    style: .secondary
+                ) {
                     fileError = nil
                     showFileImporter = true
                 }
-                if connected && carInGear {
+                if connected && !canInstall {
                     Text("Shift to Park to update DashKit.")
                         .foregroundColor(mutedText)
                         .dashFont(13)
@@ -245,7 +247,17 @@ private struct FirmwareUpdateSection: View {
                 }
             }
         }
+        .onChange(of: canInstall) { _, allowed in
+            if !allowed {
+                picked = nil
+                confirmInstall = nil
+            }
+        }
+        .onChange(of: updateManager.canCancel) { _, allowed in
+            if !allowed { showCancelConfirm = false }
+        }
         .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.data]) { result in
+            guard canInstall else { return }
             switch result {
             case .success(let url):
                 let scoped = url.startAccessingSecurityScopedResource()
@@ -261,10 +273,7 @@ private struct FirmwareUpdateSection: View {
         }
         .alert("Install firmware from file?", isPresented: Binding(get: { picked != nil }, set: { if !$0 { picked = nil } }), presenting: picked) { firmware in
             Button("Install") {
-                guard !carInGear else { return }
-                if !updateManager.installLocal(firmware.bytes) {
-                    fileError = String(localized: "The selected file is not a DashKit firmware image")
-                }
+                fileError = updateManager.installLocal(firmware.bytes)
             }
             Button("Cancel", role: .cancel) {}
         } message: { firmware in
@@ -276,7 +285,6 @@ private struct FirmwareUpdateSection: View {
             presenting: confirmInstall
         ) { manifest in
             Button("Install") {
-                guard !carInGear else { return }
                 updateManager.install(manifest)
             }
             Button("Cancel", role: .cancel) {}
@@ -323,7 +331,10 @@ private struct FirmwareUpdateSection: View {
                     .foregroundColor(mutedText)
                     .dashFont(13)
             }
-            WideButton(label: updateManager.localFirmware ? "Install published version" : "Install update", enabled: !carInGear) {
+            WideButton(
+                label: updateManager.localFirmware ? "Install published version" : "Install update",
+                enabled: canInstall
+            ) {
                 confirmInstall = manifest
             }
         case .error(let message):
@@ -357,7 +368,7 @@ private struct FirmwareUpdateSection: View {
             Text("Keep DashPilot open and stay near DashKit.")
                 .foregroundColor(mutedText)
                 .dashFont(13)
-            cancelUpdateButton
+            if updateManager.canCancel { cancelUpdateButton }
         case .rebooting:
             Text("Update complete! Rebooting DashKit…")
                 .foregroundColor(accent)
@@ -369,7 +380,7 @@ private struct FirmwareUpdateSection: View {
             // Back to the update check, which offers the install again (or
             // reports the new version if the update did land).
             WideButton(label: "Try Again", enabled: true) {
-                updateManager.cancel()
+                updateManager.dismissError()
                 Task { await updateManager.checkForUpdate() }
             }
         }
