@@ -2,6 +2,7 @@ package com.softwiredtech.dashpilot.ui
 
 import android.content.Context
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDropDown
@@ -58,7 +59,7 @@ fun DebugDataSourceMenu(
         ?: stringResource(R.string.data_source)
 
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        TextButton(onClick = { expanded = true }) {
+        TextButton(onClick = { expanded = true }, modifier = Modifier.heightIn(min = 48.dp)) {
             Text(
                 text = when (connectionStatus) {
                     is ConnectionStatus.Connected -> stringResource(R.string.data_source_connected, sourceName)
@@ -102,13 +103,6 @@ fun DebugDataSourceMenu(
                     }
                 )
             }
-        }
-        if (connectionStatus is ConnectionStatus.Error) {
-            Text(
-                text = connectionStatus.message,
-                color = DarkColors.Error,
-                fontSize = 12.sp
-            )
         }
     }
 

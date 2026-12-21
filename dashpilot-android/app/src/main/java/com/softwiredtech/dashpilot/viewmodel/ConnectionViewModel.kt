@@ -17,6 +17,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.softwiredtech.dashpilot.datamodel.dash.DASH_PREFS_NAME
 import com.softwiredtech.dashpilot.datamodel.dash.getAutoStartDrive
+import com.softwiredtech.dashpilot.datamodel.dash.isOnboardingCompleted
+import com.softwiredtech.dashpilot.datamodel.dash.setOnboardingCompleted
 import com.softwiredtech.dashpilot.datamodel.dash.setAutoStartDrive
 import com.softwiredtech.dashpilot.navigation.AutoStartDriveGate
 import com.softwiredtech.dashpilot.datamodel.dash.CarState
@@ -65,10 +67,12 @@ import com.softwiredtech.dashpilot.datamodel.dash.AcSwingSettings
 import com.softwiredtech.dashpilot.datamodel.dash.getAcSwing
 import com.softwiredtech.dashpilot.datamodel.dash.setAcSwing
 import com.softwiredtech.dashpilot.datamodel.dash.setSportKickdownPercent
+import com.softwiredtech.dashpilot.ui.controls.ControlsState
 import com.softwiredtech.dashpilot.ui.controls.controlById
 import com.softwiredtech.dashpilot.api.HomeAssistantWebhooks
 import com.softwiredtech.dashpilot.ui.homeAssistantResultText
 import android.widget.Toast
+import com.softwiredtech.dashpilot.datasource.BleIssue
 import com.softwiredtech.dashpilot.datasource.DataSourceType
 import com.softwiredtech.dashpilot.datasource.cacheForConnection
 import com.softwiredtech.dashpilot.datasource.ConnectionStatus
@@ -84,6 +88,11 @@ import com.softwiredtech.dashpilot.vehicle.VehicleProfileLoader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import androidx.compose.runtime.snapshotFlow
+import com.softwiredtech.dashpilot.ble.FirmwareFeature
+import com.softwiredtech.dashpilot.ble.FirmwareFeatures
+import com.softwiredtech.dashpilot.ui.controls.REGEN_LIMIT_CYCLE_CONTROL_ID
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -280,6 +289,19 @@ class ConnectionViewModel : ViewModel() {
         if (value.intensity != previous?.intensity) VehicleControl.sendAcSwingIntensity(manager, value.intensity)
     }
 
+    /**
+     * Send a regen limit and show it as selected if the write went out. The
+     * value lives in [ControlsState.regenLimit], which the cycle control also
+     * moves. It is not persisted and never resent: the firmware drops the
+     * limit on its own (in P, on reboot).
+     */
+    fun updateRegenLimit(percent: Int) {
+        if (!ControlsState.regenLimitAvailable) return
+        val manager = _bleManager.value
+        val sent = if (manager != null) VehicleControl.sendRegenLimit(manager, percent) else ControlsState.demoMode
+        if (sent) ControlsState.regenLimit = percent
+    }
+
     private var sportKickdownPercentPush: Job? = null
 
     fun updateSportKickdownPercent(context: Context, value: Int) {
@@ -340,8 +362,27 @@ class ConnectionViewModel : ViewModel() {
     }
 
     private fun pushFingerAction(fingers: Int, id: String?) {
+        if (id == REGEN_LIMIT_CYCLE_CONTROL_ID) return // syncRegenBindings waits for support.
         val actionValue = controlById(id)?.gestureValue ?: VehicleControl.GESTURE_ACTION_NONE
         _bleManager.value?.let { VehicleControl.sendFingerAction(it, fingers, actionValue) }
+    }
+
+    // Retry only the saved configuration, never the gesture itself.
+    private suspend fun syncRegenBindings(manager: DashKitBleManager) {
+        combine(snapshotFlow { FirmwareFeatures.supports(FirmwareFeature.REGEN_LIMIT) },
+            _connectionStatus, _fingerActions) { supported, status, actions ->
+            if (supported && status == ConnectionStatus.Connected) {
+                actions.filterValues { it == REGEN_LIMIT_CYCLE_CONTROL_ID }.keys
+            } else emptySet()
+        }.distinctUntilChanged().collectLatest { slots ->
+            for (fingers in slots) {
+                for (attempt in 1..8) {
+                    if (_bleManager.value !== manager || manager.connectionState.value != ConnectionStatus.Connected) return@collectLatest
+                    if (VehicleControl.sendFingerAction(manager, fingers, VehicleControl.GESTURE_REGEN_CYCLE)) break
+                    delay(250)
+                }
+            }
+        }
     }
 
     enum class StartupRoute { LOADING, ONBOARDING_DASHKIT, AUTOCONNECT_DASHKIT, DEFAULT }
@@ -364,14 +405,29 @@ class ConnectionViewModel : ViewModel() {
     // menu). Restored on foreground instead of being overridden by discovery.
     private var userSelectedType: String? = null
 
-    // Briefly scan for an advertising DashKit and decide the launch route:
-    //  - found + bonded   -> auto-connect DashKit
-    //  - found + unbonded -> open onboarding (pair flow)
-    //  - not found / no permission -> default (stay disconnected)
+    // Decide the launch route:
+    //  - onboarding not completed -> open onboarding without touching
+    //    Bluetooth; its pairing page explains why Bluetooth is needed and
+    //    asks for the permission when the person taps "Pair device"
+    //  - otherwise briefly scan for an advertising DashKit:
+    //    found + bonded   -> auto-connect DashKit
+    //    found + unbonded -> open onboarding (pair flow)
+    //    not found / no permission -> default (stay disconnected)
     fun runStartupDiscovery(context: Context, hasBlePermission: Boolean) {
         if (startupDiscoveryStarted) return
         startupDiscoveryStarted = true
         val generation = ++discoveryGeneration
+
+        if (!isOnboardingCompleted(context)) {
+            // Onboarding used to open only for an unbonded DashKit nearby, so
+            // a phone that is already bonded counts as set up.
+            if (hasBlePermission && hasBondedDashKit(context)) {
+                setOnboardingCompleted(context, true)
+            } else {
+                _startupTarget.value = StartupTarget(StartupRoute.ONBOARDING_DASHKIT, generation)
+                return
+            }
+        }
 
         if (!hasBlePermission) {
             _startupTarget.value = StartupTarget(StartupRoute.DEFAULT, generation)
@@ -385,6 +441,24 @@ class ConnectionViewModel : ViewModel() {
             } ?: StartupRoute.DEFAULT
             _startupTarget.value = StartupTarget(route, generation)
         }
+    }
+
+    fun completeOnboarding(context: Context) {
+        setOnboardingCompleted(context, true)
+        // A new Activity reads this target again from the same ViewModel.
+        val target = _startupTarget.value
+        if (target.route == StartupRoute.ONBOARDING_DASHKIT) {
+            _startupTarget.value = target.copy(route = StartupRoute.DEFAULT)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun hasBondedDashKit(context: Context): Boolean = try {
+        (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)
+            ?.adapter?.bondedDevices.orEmpty()
+            .any { it.name == DASHKIT_DEVICE_NAME }
+    } catch (e: SecurityException) {
+        false
     }
 
     @SuppressLint("MissingPermission")
@@ -467,22 +541,26 @@ class ConnectionViewModel : ViewModel() {
         dataSourceType: String,
         userInitiated: Boolean = false,
     ) {
+        val current = _connectionStatus.value
+        if (current !is ConnectionStatus.Disconnected && current !is ConnectionStatus.Error) return
+
         if (dataSourceType == DataSourceType.DASHKIT && !hasBluetoothPermission(context)) {
             val gate = blePermissionGate
             if (gate != null) {
                 gate { connect(context, manualServerAddress, dataSourceType, userInitiated) }
             } else {
-                _connectionStatus.value = ConnectionStatus.Error(context.getString(R.string.ble_missing_permission))
+                onBluetoothPermissionDenied(context)
             }
             return
         }
 
-        val current = _connectionStatus.value
-        if (current !is ConnectionStatus.Disconnected && current !is ConnectionStatus.Error) return
+        // A failed or dropped link still owns the decoder, collectors and bond receiver.
+        if (_bleManager.value != null) teardownConnection()
 
         if (userInitiated) userSelectedType = dataSourceType
         lastDataSourceType = dataSourceType
         _activeSourceType.value = dataSourceType
+        ControlsState.demoMode = dataSourceType == DataSourceType.DEMO
         lastServerAddress = manualServerAddress
 
         _connectionStatus.value = ConnectionStatus.Connecting
@@ -503,7 +581,9 @@ class ConnectionViewModel : ViewModel() {
             val ds = when (dataSourceType) {
                 DataSourceType.DASHKIT -> {
                     val manager = DashKitBleManager(context)
+                    ControlsState.parkSignal = manager.parkSignal
                     _bleManager.value = manager
+                    launch { syncRegenBindings(manager) }
                     launch {
                         var bleStarted = false
                         manager.connectionState.collect { st ->
@@ -512,6 +592,12 @@ class ConnectionViewModel : ViewModel() {
                                 bleStarted = true
                             } else if (!bleStarted) {
                                 return@collect
+                            }
+                            if (st !is ConnectionStatus.Connected) {
+                                ControlsState.regenLimit = VehicleControl.REGEN_LIMIT_DEFAULT
+                                ControlsState.regenLimitSelectable = false
+                                FirmwareFeatures.regenSetOpcode = null
+                                ControlsState.carInGear = false
                             }
                             if (st !is ConnectionStatus.Connected && _connectionStatus.value != st) {
                                 _connectionStatus.value = st
@@ -581,7 +667,18 @@ class ConnectionViewModel : ViewModel() {
             )
 
             launch(Dispatchers.IO) { ds.connect(manualServerAddress) }
+            var lastGear: Float? = null
             messages.collect {
+                // The firmware drops the regen limit when the car shifts into P
+                // (DI_gear 1), so the app shows the car default from then on.
+                if (_dataSource.value === ds && it.gear == 1f && lastGear != 1f) {
+                    ControlsState.regenLimit = VehicleControl.REGEN_LIMIT_DEFAULT
+                }
+                lastGear = it.gear
+                // Other values (0 invalid, 7 not available) keep the last state.
+                if (_dataSource.value === ds && it.gear >= 1f && it.gear <= 4f) {
+                    ControlsState.carInGear = it.gear != 1f
+                }
                 if (_dataSource.value !== ds ||
                     _connectionStatus.value == ConnectionStatus.Connected ||
                     (dataSourceType == DataSourceType.DASHKIT &&
@@ -600,6 +697,7 @@ class ConnectionViewModel : ViewModel() {
                     val actions = getFingerActions(context)
                     _fingerActions.value = actions
                     for (fingers in 3..5) {
+                        if (actions[fingers] == REGEN_LIMIT_CYCLE_CONTROL_ID) continue
                         val actionValue = controlById(actions[fingers])?.gestureValue
                             ?: VehicleControl.GESTURE_ACTION_NONE
                         VehicleControl.sendFingerAction(mgr, fingers, actionValue)
@@ -634,6 +732,8 @@ class ConnectionViewModel : ViewModel() {
                     val acSwing = getAcSwing(context)
                     _acSwing.value = acSwing
                     pushAcSwing(mgr, acSwing)
+                    // The regen limit is not resent on purpose: a stale limit
+                    // must never be applied again automatically.
                 }
             }
         }
@@ -661,10 +761,30 @@ class ConnectionViewModel : ViewModel() {
         _dataSource.value = null
         _bleManager.value?.disconnect()
         _bleManager.value = null
+        ControlsState.parkSignal = null
+        ControlsState.regenLimit = VehicleControl.REGEN_LIMIT_DEFAULT
+        ControlsState.regenLimitSelectable = false
+        FirmwareFeatures.regenSetOpcode = null
+        ControlsState.carInGear = false
+        ControlsState.demoMode = false
         _activeSourceType.value = null
         _dashState.value = null
         _vehicleVin.value = null
         _hasAutoNavigatedToDashboard.value = false
+    }
+
+    /** The permission request was refused: say so and offer Settings,
+     * instead of leaving the tap without any response. */
+    fun onBluetoothPermissionDenied(context: Context) {
+        val current = _connectionStatus.value
+        if (current !is ConnectionStatus.Disconnected && current !is ConnectionStatus.Error) return
+        _connectionStatus.value = ConnectionStatus.Error(
+            context.getString(R.string.ble_missing_permission), BleIssue.PERMISSION_DENIED
+        )
+    }
+
+    fun connectDashKit(context: Context) {
+        connect(context, "", DataSourceType.DASHKIT, userInitiated = true)
     }
 
     fun disconnect(context: Context) {

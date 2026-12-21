@@ -26,11 +26,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.softwiredtech.dashpilot.datamodel.dash.CarState
 import com.softwiredtech.dashpilot.datamodel.dash.DashState
+import com.softwiredtech.dashpilot.datasource.ConnectionStatus
 import com.softwiredtech.dashpilot.datasource.DashKitBleManager
 import com.softwiredtech.dashpilot.ui.controls.ControlActionButton
 import com.softwiredtech.dashpilot.ui.controls.controlById
@@ -38,7 +43,6 @@ import com.softwiredtech.dashpilot.ui.theme.AccentColor
 import com.softwiredtech.dashpilot.ui.theme.DarkColors
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
-import kotlin.math.roundToInt
 import androidx.compose.ui.res.stringResource
 import com.softwiredtech.dashpilot.R
 
@@ -46,11 +50,15 @@ import com.softwiredtech.dashpilot.R
 fun BatteryScreen(
     dashState: Flow<DashState>?,
     bleManager: DashKitBleManager?,
+    connectionStatus: ConnectionStatus,
+    onConnect: () -> Unit,
     onBack: () -> Unit
 ) {
     val fallback = DashState()
     val state by (dashState ?: flowOf(fallback)).collectAsState(initial = fallback)
     val car = state.carState
+    val imperial = state.displaySettings.useImperial
+    val connected = connectionStatus == ConnectionStatus.Connected
 
     Box(
         modifier = Modifier
@@ -64,9 +72,18 @@ fun BatteryScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 24.dp)
         ) {
-            ScreenHeader(onBack = onBack)
+            ScreenHeader(title = stringResource(R.string.battery_title), onBack = onBack)
 
             Spacer(modifier = Modifier.height(24.dp))
+
+            if (!connected) {
+                ConnectionStatusNote(
+                    message = stringResource(R.string.live_data_connect_note),
+                    connectionStatus = connectionStatus,
+                    onConnect = onConnect
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+            }
 
             SocCard(car)
             controlById("battery_preheat")?.let { action ->
@@ -75,13 +92,14 @@ fun BatteryScreen(
                     text = stringResource(R.string.battery_preheat),
                     color = DarkColors.TextMuted,
                     fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.semantics { heading() }
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 ControlActionButton(
                     action = action,
                     pinned = false,
-                    enabled = bleManager != null,
+                    enabled = bleManager != null && connected,
                     onClick = { action.perform(bleManager) }
                 )
             }
@@ -103,7 +121,7 @@ fun BatteryScreen(
             InfoSection(
                 stringResource(R.string.battery_section_power),
                 listOf(
-                    stringResource(R.string.battery_power) to powerText(car),
+                    stringResource(R.string.battery_power) to powerText(car, stringResource(R.string.battery_power_charging), stringResource(R.string.battery_power_discharging)),
                     stringResource(R.string.battery_max_discharge) to kilowattText(car.maxDischargePower),
                     stringResource(R.string.battery_max_regen) to kilowattText(car.maxRegenPower)
                 )
@@ -116,8 +134,8 @@ fun BatteryScreen(
                 listOf(
                     stringResource(R.string.battery_voltage) to voltageText(car),
                     stringResource(R.string.battery_current) to currentText(car),
-                    stringResource(R.string.battery_temp_min) to tempText(car.packTMin),
-                    stringResource(R.string.battery_temp_max) to tempText(car.packTMax)
+                    stringResource(R.string.battery_temp_min) to packTempText(car.packTMin, car.packTempAvailable, imperial),
+                    stringResource(R.string.battery_temp_max) to packTempText(car.packTMax, car.packTempAvailable, imperial)
                 )
             )
 
@@ -129,9 +147,11 @@ fun BatteryScreen(
 
 @Composable
 private fun SocCard(car: CarState) {
+    val soc = socText(car)
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .liveValueSemantics(soc)
             .background(DarkColors.Surface, RoundedCornerShape(16.dp))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -142,10 +162,11 @@ private fun SocCard(car: CarState) {
             verticalAlignment = Alignment.Top
         ) {
             Text(
-                text = socText(car),
+                text = soc,
                 color = Color.White,
                 fontSize = 44.sp,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.clearAndSetSemantics {}
             )
             IconChip(
                 icon = Icons.Rounded.BatteryChargingFull,
@@ -182,28 +203,45 @@ private fun InfoSection(title: String, rows: List<Pair<String, String>>) {
             text = title,
             color = DarkColors.TextMuted,
             fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.semantics { heading() }
         )
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(DarkColors.Surface, RoundedCornerShape(16.dp))
         ) {
+            // Value under its label with large text.
+            val stacked = LocalDensity.current.fontScale >= 1.5f
             rows.forEachIndexed { index, (label, value) ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(text = label, color = DarkColors.TextMuted, fontSize = 15.sp)
+                val rowModifier = Modifier
+                    .fillMaxWidth()
+                    .liveValueSemantics(value)
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                val labelText = @Composable { Text(text = label, color = DarkColors.TextMuted, fontSize = 15.sp) }
+                val valueText = @Composable {
                     Text(
                         text = value,
                         color = Color.White,
                         fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.clearAndSetSemantics {}
                     )
+                }
+                if (stacked) {
+                    Column(modifier = rowModifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        labelText()
+                        valueText()
+                    }
+                } else {
+                    Row(
+                        modifier = rowModifier,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        labelText()
+                        valueText()
+                    }
                 }
                 if (index < rows.lastIndex) {
                     HorizontalDivider(
@@ -226,30 +264,35 @@ private fun socFraction(car: CarState): Float {
 }
 
 private fun socText(car: CarState): String =
-    if (hasSoc(car)) "${(socFraction(car) * 100f).roundToInt()}%" else "—"
+    if (hasSoc(car)) formatPercent(socFraction(car)) else MISSING_VALUE
 
 private fun energyText(value: Float): String =
-    if (value > 0f) "%.1f kWh".format(value) else "—"
+    if (value > 0f) formatEnergy(value) else MISSING_VALUE
 
 private fun usableEnergyText(car: CarState): String =
     if (car.nominalEnergyRemaining > 0f) {
-        "%.1f kWh".format((car.nominalEnergyRemaining - car.energyBuffer).coerceAtLeast(0f))
-    } else "—"
+        formatEnergy((car.nominalEnergyRemaining - car.energyBuffer).coerceAtLeast(0f))
+    } else MISSING_VALUE
 
 private fun bufferText(car: CarState): String =
-    if (car.fullPackEnergy > 0f) "%.1f kWh".format(car.energyBuffer) else "—"
+    if (car.fullPackEnergy > 0f) formatEnergy(car.energyBuffer) else MISSING_VALUE
 
 private fun kilowattText(value: Float): String =
-    if (value > 0f) "%.0f kW".format(value) else "—"
+    if (value > 0f) formatPower(value, fractionDigits = 0) else MISSING_VALUE
 
-private fun powerText(car: CarState): String =
-    if (car.packVoltage > 0f) "%.1f kW".format(car.packVoltage * car.packCurrent / 1000f) else "—"
+// Says whether energy flows in or out instead of showing a sign.
+private fun powerText(car: CarState, chargingFormat: String, dischargingFormat: String): String {
+    if (car.packVoltage <= 0f) return MISSING_VALUE
+    val (amount, charging) = packPowerFlow(car.packVoltage * car.packCurrent / 1000f)
+    return when (charging) {
+        null -> amount
+        true -> chargingFormat.format(amount)
+        false -> dischargingFormat.format(amount)
+    }
+}
 
 private fun voltageText(car: CarState): String =
-    if (car.packVoltage > 0f) "%.1f V".format(car.packVoltage) else "—"
+    if (car.packVoltage > 0f) "${formatNumber(car.packVoltage, 1)} V" else MISSING_VALUE
 
 private fun currentText(car: CarState): String =
-    if (car.packVoltage > 0f) "%.1f A".format(car.packCurrent) else "—"
-
-private fun tempText(value: Float): String =
-    if (value != 0f) "${value.roundToInt()}°" else "—"
+    if (car.packVoltage > 0f) "${formatNumber(car.packCurrent, 1)} A" else MISSING_VALUE

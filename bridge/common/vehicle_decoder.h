@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <vector>
 #include <memory>
+#include <utility>
 #include <string>
 
 inline std::unique_ptr<CarStateMapper> createMapper(const std::string& vehicleType) {
@@ -27,6 +28,7 @@ public:
         parsers_.buildCache();
         mapper_ = createMapper(vehicleType);
         vehicleType_ = vehicleType;
+        if (mapper_) gearKey_ = parsers_.signalFrameKey(0, "DI_systemStatus", "DI_gear");
     }
 
     // The CAN filter payload a DashKit needs for this vehicle (see
@@ -54,6 +56,7 @@ public:
         uint64_t key = (static_cast<uint64_t>(bus & 3) << 32) | address;
         if (std::find(pending_.begin(), pending_.end(), key) != pending_.end()) finishPacket();
         pending_.push_back(key);
+        if (key == gearKey_ && bus == 0) gearLength_ = static_cast<int>(len);
         parsers_.updateFrame(bus, address, data, len);
     }
 
@@ -63,9 +66,20 @@ public:
         pending_.clear();
     }
 
+    // Only an actual gear frame can renew Park. Never use a cached snapshot.
+    // -1 means no sample in this packet. 0 means an invalid sample.
+    int takeGearSample() {
+        int length = std::exchange(gearLength_, -1);
+        if (length < 0) return -1;
+        if (length != 8 || state_.gear < 1 || state_.gear > 4) return 0;
+        return static_cast<int>(state_.gear);
+    }
+
     CarState& state() { return state_; }
 
 private:
+    uint64_t gearKey_ = UINT64_MAX;
+    int gearLength_ = -1;
     CANParsers parsers_;
     std::unique_ptr<CarStateMapper> mapper_;
     std::string vehicleType_;

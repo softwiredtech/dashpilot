@@ -24,6 +24,8 @@ final class DashKitDataSource: IDataSource {
     private var decoder: UnsafeMutableRawPointer?
     private let decoderLock = NSLock()
     private var lastEmit: TimeInterval = 0
+    /// Guarded by `decoderLock`, like the decoder it describes.
+    private var packTempSeen = false
 
     init(manager: DashKitBleManager, vehicleType: String = "dashkit", dbcResource: String = "bus_1_tesla_vehicle") {
         self.manager = manager
@@ -72,6 +74,39 @@ final class DashKitDataSource: IDataSource {
         decoderLock.unlock()
     }
 
+    // DashKit status frames (can_manager.h in the firmware): state the
+    // firmware reports in the CAN stream, on a bus id that no CAN interface has.
+    private static let statusBus = 0xDA
+    /// data[0]: 0..100 = regen limit in percent, 0xFF = car default.
+    /// data[1]: selectable now. data[2]: SET opcode (absent on legacy firmware).
+    private static let statusRegenLimitId: UInt32 = 0x7DA
+
+    /// BMS_bmbMinMax on the vehicle bus carries the pack min/max temperatures
+    /// on mux 0 (bits 0-1 of byte 0), in both Tesla DBCs. The decoder reports
+    /// 0 until then, which is also a real reading, so remember whether one came.
+    private static let vehicleBus = 1
+    private static let bmsBmbMinMaxId: UInt32 = 0x332
+
+    /// The firmware is the source of truth for the regen limit. Its report
+    /// also covers changes from a multi-finger tap on the car screen.
+    private func handleStatusFrame(_ addr: UInt32, _ data: [UInt8]) {
+        guard addr == Self.statusRegenLimitId, let value = data.first else { return }
+        let limit = Int(value)
+        guard limit <= 100 || limit == VehicleControl.regenLimitDefault else { return }
+        let selectable = data.count >= 2 && data[1] == 1
+        let opcode = data.count >= 3 ? Int(data[2]) : 0
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.manager.connectionState == .connected else { return }
+            FirmwareFeatures.shared.regenSetOpcode = opcode
+            if ControlsState.shared.regenLimitSelectable != selectable {
+                ControlsState.shared.regenLimitSelectable = selectable
+            }
+            if ControlsState.shared.regenLimit != limit {
+                ControlsState.shared.regenLimit = limit
+            }
+        }
+    }
+
     // Wire format from firmware (build_ble_packet):
     //   [count : 1]
     //   per frame:
@@ -106,6 +141,14 @@ final class DashKitDataSource: IDataSource {
             let len = Int(bytes[offset])
             offset += 1
             guard offset + len <= bytes.count else { break }
+            if bus == Self.statusBus {
+                handleStatusFrame(addr, Array(bytes[offset..<(offset + len)]))
+                offset += len
+                continue
+            }
+            if bus == Self.vehicleBus, addr == Self.bmsBmbMinMaxId, len > 0, bytes[offset] & 0x3 == 0 {
+                packTempSeen = true
+            }
             bytes[offset..<(offset + len)].withUnsafeBufferPointer { buf in
                 bridge_add_can_frame(decoder, Int32(bus), addr, buf.baseAddress, Int32(len))
             }
@@ -113,12 +156,15 @@ final class DashKitDataSource: IDataSource {
             offset += len
         }
         guard decodedAny else { return }
-        bridge_finish_can_packet(decoder, &state)
+        let gear = bridge_finish_can_packet(decoder, &state)
+        if gear >= 0 { manager.parkSignal.observe(gear) }
 
         let now = ProcessInfo.processInfo.systemUptime
         guard now - lastEmit >= Self.emitInterval else { return }
         lastEmit = now
-        continuation?.yield(CarState(from: state))
+        var carState = CarState(from: state)
+        carState.packTempAvailable = packTempSeen
+        continuation?.yield(carState)
     }
 }
 

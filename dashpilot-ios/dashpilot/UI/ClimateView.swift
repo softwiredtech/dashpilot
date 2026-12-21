@@ -2,7 +2,6 @@ import SwiftUI
 
 struct ClimateView: View {
 
-    @Environment(\.dismiss) private var dismiss
     @Environment(ConnectionViewModel.self) private var connectionVM
 
     @AppStorage("climate_keep_automation") private var climateKeep: Bool = false
@@ -11,6 +10,7 @@ struct ClimateView: View {
     @State private var minutesWheelExpanded = false
 
     @State private var dash: DashState?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var car: CarState? { dash?.carState }
     private var imperial: Bool { dash?.displaySettings.useImperial ?? false }
@@ -24,9 +24,10 @@ struct ClimateView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    ScreenHeader { dismiss() }
-
-                    Spacer().frame(height: 24)
+                    if connectionVM.connectionStatus != .connected {
+                        ConnectionStatusNote(message: "Connect to DashKit to see live data.")
+                        Spacer().frame(height: 16)
+                    }
 
                     setpointCard
 
@@ -80,7 +81,8 @@ struct ClimateView: View {
         .onTapGesture {
             withAnimation { minutesWheelExpanded = false }
         }
-        .navigationBarHidden(true)
+        .navigationTitle("Climate")
+        .navigationBarTitleDisplayMode(.inline)
         .task {
             for await state in connectionVM.dashStateStream() {
                 dash = state
@@ -118,18 +120,25 @@ struct ClimateView: View {
             HStack(alignment: .top) {
                 Text(setpointText(car?.acTemp))
                     .foregroundColor(.white)
-                    .font(.system(size: 44, weight: .bold))
+                    .dashFont(44, weight: .bold)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                    .accessibilityLabel(setpointText(car?.acTemp) == "—"
+                        ? Text("No data") : Text(verbatim: setpointText(car?.acTemp)))
                 Spacer()
                 IconChip(
                     systemName: "snowflake",
                     tint: .dashAccent,
                     background: Color.dashAccent.opacity(0.14)
                 )
+                .accessibilityHidden(true)
             }
             Text("Driver setpoint")
                 .foregroundColor(.dashTextMuted)
-                .font(.system(size: 13))
+                .dashFont(13)
         }
+        .accessibilityElement(children: .combine)
         .padding(16)
         .background(Color.dashSurface)
         .clipShape(RoundedRectangle(cornerRadius: DashMetrics.corner))
@@ -140,7 +149,14 @@ struct ClimateView: View {
     private func sectionTitle(_ title: LocalizedStringKey) -> some View {
         Text(title)
             .foregroundColor(.dashTextMuted)
-            .font(.system(size: 13, weight: .semibold))
+            .dashFont(13, weight: .semibold)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private var rowLayout: AnyLayout {
+        dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout())
     }
 
     private func section(_ title: LocalizedStringKey, rows: [(LocalizedStringKey, String)]) -> some View {
@@ -148,17 +164,23 @@ struct ClimateView: View {
             sectionTitle(title)
             VStack(spacing: 0) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
-                    HStack {
+                    // Value under its label with accessibility text sizes.
+                    rowLayout {
                         Text(row.0)
                             .foregroundColor(.dashTextMuted)
-                            .font(.system(size: 15))
-                        Spacer()
+                            .dashFont(15)
+                        if !dynamicTypeSize.isAccessibilitySize {
+                            Spacer()
+                        }
                         Text(row.1)
                             .foregroundColor(.white)
-                            .font(.system(size: 16, weight: .semibold))
+                            .dashFont(16, weight: .semibold)
+                            .accessibilityLabel(row.1 == "—" ? Text("No data") : Text(verbatim: row.1))
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 14)
+                    .accessibilityElement(children: .combine)
                     if index < rows.count - 1 {
                         Divider()
                             .background(Color.dashBorder)
@@ -190,7 +212,7 @@ struct ClimateView: View {
         let hi: Float = imperial ? 82.4 : 28
         if value <= lo { return "LO" }
         if value >= hi { return "HI" }
-        return "\(Int(value.rounded()))°"
+        return DashFormat.temperature(value, imperial: imperial, halfDegrees: true)
     }
 
     private func enumText(_ value: Float?, _ labels: [String]) -> String {

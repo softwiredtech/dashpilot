@@ -1,5 +1,12 @@
 package com.softwiredtech.dashpilot.ui
 
+import com.softwiredtech.dashpilot.ui.controls.REGEN_LIMIT_CYCLE_CONTROL_ID
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.background
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -18,6 +25,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -45,9 +53,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.softwiredtech.dashpilot.BuildConfig
 import com.softwiredtech.dashpilot.datasource.DashKitBleManager
+import com.softwiredtech.dashpilot.ui.controls.CommandErrorBanner
 import com.softwiredtech.dashpilot.ui.controls.ControlActionButton
 import com.softwiredtech.dashpilot.ui.controls.vehicleControls
 import com.softwiredtech.dashpilot.ui.theme.DarkColors
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.softwiredtech.dashpilot.R
 import com.softwiredtech.dashpilot.api.HomeAssistantWebhooks
@@ -65,6 +75,10 @@ fun ControlScreen(
     onAddHaHook: (label: String, url: String) -> Boolean,
     onUpdateHaHook: (hookId: String, label: String, url: String) -> Boolean,
     onDeleteHaHook: (hookId: String) -> Unit,
+    regenLimit: Int,
+    onRegenLimitChange: (Int) -> Unit,
+    dashKitConnected: Boolean,
+    onUpdateFirmware: () -> Unit,
     onBack: () -> Unit,
     isRoot: Boolean = false
 ) {
@@ -86,10 +100,11 @@ fun ControlScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 24.dp)
         ) {
-            if (!isRoot) {
-                ScreenHeader(onBack = onBack)
-                Spacer(modifier = Modifier.height(16.dp))
-            }
+            ScreenHeader(
+                title = stringResource(R.string.navigation_commands),
+                onBack = if (isRoot) null else onBack
+            )
+            Spacer(modifier = Modifier.height(16.dp))
             SegmentedSelector(
                 options = listOf(
                     stringResource(R.string.controls_tab_controls),
@@ -108,6 +123,10 @@ fun ControlScreen(
                     enabled = enabled,
                     pinnedControlId = pinnedControlId,
                     onTogglePin = onTogglePin,
+                    regenLimit = regenLimit,
+                    onRegenLimitChange = onRegenLimitChange,
+                    dashKitConnected = dashKitConnected,
+                    onUpdateFirmware = onUpdateFirmware,
                     expandedCategories = expandedCategories,
                     onToggleCategory = { id ->
                         expandedCategories = if (id in expandedCategories) expandedCategories - id
@@ -132,6 +151,12 @@ fun ControlScreen(
                 )
             }
         }
+        CommandErrorBanner(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .systemBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 12.dp)
+        )
     }
 }
 
@@ -141,6 +166,10 @@ private fun ControlsTab(
     enabled: Boolean,
     pinnedControlId: String?,
     onTogglePin: (String) -> Unit,
+    regenLimit: Int,
+    onRegenLimitChange: (Int) -> Unit,
+    dashKitConnected: Boolean,
+    onUpdateFirmware: () -> Unit,
     expandedCategories: List<String>,
     onToggleCategory: (String) -> Unit,
     homeAssistant: @Composable () -> Unit
@@ -159,7 +188,7 @@ private fun ControlsTab(
 
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             ControlCategory.entries.forEach { category ->
-                val actions = vehicleControls.filter { it.category == category }
+                val actions = vehicleControls.filter { it.category == category && it.showInControls }
                 val expanded = category.name in expandedCategories
                 val rotation by animateFloatAsState(if (expanded) 180f else 0f, label = "categoryChevron")
                 val expansionState = stringResource(if (expanded) R.string.commands_category_expanded else R.string.commands_category_collapsed)
@@ -177,13 +206,54 @@ private fun ControlsTab(
                         Icon(category.icon, contentDescription = null, tint = AccentColor, modifier = Modifier.size(24.dp))
                         Text(stringResource(category.titleRes), color = Color.White, fontSize = 16.sp,
                             fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                        Text(actions.size.toString(), color = DarkColors.TextMuted, fontSize = 13.sp)
+                        // The regen limit row also counts as an item in Driving.
+                        val itemCount = actions.size + if (category == ControlCategory.DRIVING) 1 else 0
+                        // Read as "4 controls", not a bare number.
+                        val countDescription = pluralStringResource(R.plurals.commands_category_count, itemCount, itemCount)
+                        Text(itemCount.toString(), color = DarkColors.TextMuted, fontSize = 13.sp,
+                            modifier = Modifier.semantics { contentDescription = countDescription })
                         Icon(Icons.Rounded.ExpandMore, contentDescription = null, tint = DarkColors.TextMuted,
                             modifier = Modifier.size(24.dp).rotate(rotation))
                     }
                     AnimatedVisibility(visible = expanded) {
                         Column(modifier = Modifier.padding(start = 12.dp, top = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (category == ControlCategory.DRIVING) {
+                                // Long press pins the cycle control, which shows the
+                                // current limit on the Drive screen. Presses on a
+                                // segment stay with the segment.
+                                val regenPinned = pinnedControlId == REGEN_LIMIT_CYCLE_CONTROL_ID
+                                val pinLabel = stringResource(
+                                    if (regenPinned) R.string.control_unpin_from_drive else R.string.control_pin_to_drive
+                                )
+                                // The tiles get this haptic from combinedClickable.
+                                val haptics = LocalHapticFeedback.current
+                                Box(
+                                    modifier = Modifier
+                                        .pointerInput(Unit) {
+                                            detectTapGestures(onLongPress = {
+                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                onTogglePin(REGEN_LIMIT_CYCLE_CONTROL_ID)
+                                            })
+                                        }
+                                        .semantics {
+                                            onLongClick(label = pinLabel) { onTogglePin(REGEN_LIMIT_CYCLE_CONTROL_ID); true }
+                                        }
+                                ) {
+                                    RegenLimitRow(regenLimit, onRegenLimitChange, dashKitConnected, onUpdateFirmware)
+                                    if (regenPinned) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.PushPin,
+                                            contentDescription = stringResource(R.string.control_pinned_cd),
+                                            tint = Color.White,
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(top = 8.dp, end = 10.dp)
+                                                .size(16.dp)
+                                        )
+                                    }
+                                }
+                            }
                             actions.forEach { action ->
                                 ControlActionButton(
                                     action = action,
@@ -203,7 +273,7 @@ private fun ControlsTab(
         Spacer(modifier = Modifier.height(20.dp))
         Text(
             text = stringResource(R.string.controls_pin_tip),
-            color = DarkColors.TextSubtle,
+            color = DarkColors.TextMuted,
             fontSize = 12.sp,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth()

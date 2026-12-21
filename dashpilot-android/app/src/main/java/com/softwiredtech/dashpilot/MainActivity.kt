@@ -73,6 +73,7 @@ import com.softwiredtech.dashpilot.navigation.ControlsRoute
 import com.softwiredtech.dashpilot.navigation.DashboardRoute
 import com.softwiredtech.dashpilot.navigation.OnboardingRoute
 import com.softwiredtech.dashpilot.navigation.SettingsRoute
+import com.softwiredtech.dashpilot.navigation.SettingsTabRequest
 import com.softwiredtech.dashpilot.navigation.SetupRoute
 import com.softwiredtech.dashpilot.navigation.TeslaEnrollRoute
 import com.softwiredtech.dashpilot.navigation.ThemePickerRoute
@@ -80,6 +81,7 @@ import com.softwiredtech.dashpilot.ui.AutomationsScreen
 import com.softwiredtech.dashpilot.ui.BatteryScreen
 import com.softwiredtech.dashpilot.ui.ClimateScreen
 import com.softwiredtech.dashpilot.ui.ControlScreen
+import com.softwiredtech.dashpilot.ui.controls.ControlsState
 import com.softwiredtech.dashpilot.ui.DashboardScreen
 import com.softwiredtech.dashpilot.ui.HomeScreen
 import com.softwiredtech.dashpilot.ui.LOCAL_ASSET_BASE_URL
@@ -103,10 +105,9 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestMultiplePermissions()
     ) { _ ->
         val granted = hasBluetoothPermission()
-        connectionVM.runStartupDiscovery(this, granted)
         val action = pendingBleAction
         pendingBleAction = null
-        if (granted) action?.invoke()
+        if (granted) action?.invoke() else connectionVM.onBluetoothPermissionDenied(this)
     }
 
     private fun ensureBluetoothPermission(onGranted: () -> Unit) {
@@ -124,7 +125,6 @@ class MainActivity : ComponentActivity() {
         if (hasLocationPermission()) {
             speedCameraVM.startUpdating(this)
         }
-        connectionVM.runStartupDiscovery(this, hasBluetoothPermission())
     }
 
     private fun loadDashboardManifests() {
@@ -151,19 +151,15 @@ class MainActivity : ComponentActivity() {
 
         connectionVM.bindSpeedCamera(speedCameraVM.nearestApproachingCamera)
 
-        val bleGranted = hasBluetoothPermission()
-        if (bleGranted) {
-            connectionVM.runStartupDiscovery(this, true)
-        }
+        // Bluetooth is not requested at launch: onboarding explains it and
+        // asks on its pairing page, and later connects ask through
+        // blePermissionGate. Discovery only scans once it was granted.
+        connectionVM.runStartupDiscovery(this, hasBluetoothPermission())
 
         val startupPermissions = buildList {
             if (!hasLocationPermission()) {
                 add(Manifest.permission.ACCESS_FINE_LOCATION)
                 add(Manifest.permission.ACCESS_COARSE_LOCATION)
-            }
-            if (!bleGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                add(Manifest.permission.BLUETOOTH_CONNECT)
-                add(Manifest.permission.BLUETOOTH_SCAN)
             }
         }
         if (startupPermissions.isEmpty()) {
@@ -204,6 +200,7 @@ class MainActivity : ComponentActivity() {
                 val sportKickdownAutomation by connectionVM.sportKickdownAutomation.collectAsState()
                 val sportKickdownPercent by connectionVM.sportKickdownPercent.collectAsState()
                 val acSwing by connectionVM.acSwing.collectAsState()
+                val regenLimit = ControlsState.regenLimit
                 val fingerActions by connectionVM.fingerActions.collectAsState()
                 val haWebhooks by connectionVM.haWebhooks.collectAsState()
                 val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -238,6 +235,9 @@ class MainActivity : ComponentActivity() {
                 DisposableEffect(dashkitUpdateManager) {
                     onDispose { dashkitUpdateManager?.dispose() }
                 }
+                // Read the firmware version on every connect for feature
+                // checks, not only when DashKit settings open.
+                LaunchedEffect(dashkitUpdateManager) { dashkitUpdateManager?.start() }
 
                 // Phase 4: Tesla status/command channel rides the same bond.
                 val teslaSource = remember(bleManager) { bleManager?.let { TeslaStatusSource(it) } }
@@ -356,20 +356,18 @@ class MainActivity : ComponentActivity() {
                             popExitTransition = { ExitTransition.None }
                         ) {
                             composable<OnboardingRoute> {
+                                val finishOnboarding = {
+                                    connectionVM.completeOnboarding(context)
+                                    navController.navigate(SetupRoute) {
+                                        popUpTo(OnboardingRoute) { inclusive = true }
+                                    }
+                                }
                                 OnboardingScreen(
                                     connectionVM = connectionVM,
-                                    onFinish = {
-                                        setOnboardingCompleted(context, true)
-                                        navController.navigate(SetupRoute) {
-                                            popUpTo(OnboardingRoute) { inclusive = true }
-                                        }
-                                    },
+                                    onFinish = finishOnboarding,
                                     onSkip = {
                                         connectionVM.disconnect(context)
-                                        setOnboardingCompleted(context, true)
-                                        navController.navigate(SetupRoute) {
-                                            popUpTo(OnboardingRoute) { inclusive = true }
-                                        }
+                                        finishOnboarding()
                                     }
                                 )
                             }
@@ -421,6 +419,8 @@ class MainActivity : ComponentActivity() {
                                 BatteryScreen(
                                     dashState = dashStateFlow,
                                     bleManager = manager,
+                                    connectionStatus = connectionStatus,
+                                    onConnect = { connectionVM.connectDashKit(context) },
                                     onBack = { navController.popBackStack() }
                                 )
                             }
@@ -438,6 +438,8 @@ class MainActivity : ComponentActivity() {
                                     },
                                     acSwing = acSwing,
                                     onAcSwingChange = { connectionVM.updateAcSwing(context, it) },
+                                    connectionStatus = connectionStatus,
+                                    onConnect = { connectionVM.connectDashKit(context) },
                                     onBack = { navController.popBackStack() }
                                 )
                             }
@@ -464,6 +466,13 @@ class MainActivity : ComponentActivity() {
                                         connectionVM.updateHaWebhook(context, hookId, label, url)
                                     },
                                     onDeleteHaHook = { connectionVM.deleteHaWebhook(context, it) },
+                                    regenLimit = regenLimit,
+                                    onRegenLimitChange = { connectionVM.updateRegenLimit(it) },
+                                    dashKitConnected = connectionStatus == ConnectionStatus.Connected,
+                                    onUpdateFirmware = {
+                                        SettingsTabRequest.tab = 1
+                                        navController.navigate(SettingsRoute)
+                                    },
                                     onBack = { navController.popBackStack() }
                                 )
                             }
@@ -500,6 +509,13 @@ class MainActivity : ComponentActivity() {
                                     onSportKickdownPercentChange = {
                                         connectionVM.updateSportKickdownPercent(context, it)
                                     },
+                                    regenLimit = regenLimit,
+                                    onRegenLimitChange = { connectionVM.updateRegenLimit(it) },
+                                    dashKitConnected = connectionStatus == ConnectionStatus.Connected,
+                                    onUpdateFirmware = {
+                                        SettingsTabRequest.tab = 1
+                                        navController.navigate(SettingsRoute)
+                                    },
                                     onBack = { navController.popBackStack() }
                                 )
                             }
@@ -508,6 +524,8 @@ class MainActivity : ComponentActivity() {
                                 val settingsSourceType by connectionVM.activeSourceType.collectAsState()
                                 SettingsScreen(
                                     isRoot = true,
+                                    connectionStatus = connectionStatus,
+                                    onConnectDashKit = { connectionVM.connectDashKit(context) },
                                     autoStartDrive = autoStartDrive,
                                     onAutoStartDriveChange = { connectionVM.updateAutoStartDrive(context, it) },
                                     onBack = { navController.popBackStack() },
@@ -530,7 +548,6 @@ class MainActivity : ComponentActivity() {
                                     },
                                     carModel = carModel,
                                     onCarModelChanged = { connectionVM.updateCarModel(context, it) },
-                                    connectionStatus = connectionStatus,
                                     activeSourceType = settingsSourceType,
                                     onConnect = { serverAddress, dataSourceType ->
                                         connectionVM.connect(

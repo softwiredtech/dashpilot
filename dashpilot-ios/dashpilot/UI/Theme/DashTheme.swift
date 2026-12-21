@@ -5,6 +5,9 @@ import SwiftUI
 extension Color {
     /// #5CBD68 — accent green (Android `AccentColor`).
     static let dashAccent = Color(red: 0x5C / 255.0, green: 0xBD / 255.0, blue: 0x68 / 255.0)
+    /// Text and icons on an accent fill. White on the accent is only 2.4:1;
+    /// this near-black is 8.3:1 (HIG: 4.5:1 for text under 18 pt).
+    static let dashOnAccent = Color(red: 0x0D / 255.0, green: 0x0D / 255.0, blue: 0x0D / 255.0)
     /// #0D0D0D — screen background (Android `DarkColors.Background`).
     static let dashBackground = Color(red: 0x0D / 255.0, green: 0x0D / 255.0, blue: 0x0D / 255.0)
     /// #1A1A1A — card/button surface (Android `DarkColors.Surface`).
@@ -19,6 +22,9 @@ extension Color {
     static let dashTextSubtle = Color(red: 0x66 / 255.0, green: 0x66 / 255.0, blue: 0x66 / 255.0)
     /// #888888 — muted text (Android `DarkColors.TextMuted`).
     static let dashTextMuted = Color(red: 0x88 / 255.0, green: 0x88 / 255.0, blue: 0x88 / 255.0)
+    /// #AAAAAA — secondary text on raised fills, where `dashTextMuted` is
+    /// under 4.5:1 (Android `DarkColors.TextSecondary`).
+    static let dashTextSecondary = Color(red: 0xAA / 255.0, green: 0xAA / 255.0, blue: 0xAA / 255.0)
     /// #AAAAAA — disabled content (Android `DarkColors.ContentDisabled`).
     static let dashContentDisabled = Color(red: 0xAA / 255.0, green: 0xAA / 255.0, blue: 0xAA / 255.0)
     /// #FF5252 — error red (Android `DarkColors.Error`).

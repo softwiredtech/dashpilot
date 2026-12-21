@@ -19,6 +19,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,7 +72,9 @@ fun TeslaTile(status: TeslaStatus, resetPending: Boolean, onEnroll: () -> Unit) 
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(DarkColors.Surface)
-            .then(if (tapEnabled) Modifier.clickable(onClick = onEnroll) else Modifier)
+            .then(if (tapEnabled) Modifier.clickable(role = Role.Button, onClick = onEnroll) else Modifier)
+            // One TalkBack item: "Tesla, Present · Locked · Asleep".
+            .semantics(mergeDescendants = true) {}
             .padding(horizontal = 16.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -91,14 +96,14 @@ fun TeslaTile(status: TeslaStatus, resetPending: Boolean, onEnroll: () -> Unit) 
             text = text,
             color = DarkColors.TextMuted,
             fontSize = 14.sp,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.End,
             modifier = Modifier.weight(1f),
         )
         if (tapEnabled) {
             Spacer(Modifier.width(16.dp))
-            Text(text = "›", color = DarkColors.TextMuted, fontSize = 20.sp)
+            Text(text = "›", color = DarkColors.TextMuted, fontSize = 20.sp, modifier = Modifier.clearAndSetSemantics {})
         }
     }
     Spacer(Modifier.height(12.dp))

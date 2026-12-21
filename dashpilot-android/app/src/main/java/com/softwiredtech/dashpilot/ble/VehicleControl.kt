@@ -45,6 +45,7 @@ object VehicleControl {
     // truth); 0 means "unbound".
     const val CMD_MULTI_FINGER_ACTION: Int = 0x40
     const val GESTURE_ACTION_NONE: Int = 0
+    const val GESTURE_REGEN_CYCLE = 14
 
     // --- Auto wiper-off automation toggle ---
     // Arms/disarms the firmware's auto wiper-off automation. 1=enable, 0=disable.
@@ -108,9 +109,34 @@ object VehicleControl {
     const val DOOR_REAR_LEFT: Int = 2
     const val DOOR_REAR_RIGHT: Int = 3
 
+    // --- Regen limit ---
+    // Value 0..100 = regen limit in percent (0 = regen off). Any value above
+    // 100 clears the override (car default). Not persisted. The firmware
+    // reports the limit in the CAN stream (status bus 0xDA, id 0x7DA) at each
+    // change and every second. It resets the limit in P, when the drive
+    // inverter goes silent, and on reboot. It only acts in R/N/D.
+    const val CMD_REGEN_LIMIT_SET: Int = 0x56
+    // Steps 0 -> 25 -> 50 -> 75 -> car default. Value ignored.
+    const val CMD_REGEN_LIMIT_CYCLE: Int = 0x55
+    const val REGEN_LIMIT_DEFAULT: Int = 0xFF
+    // The steps of CMD_REGEN_LIMIT_CYCLE, in firmware order.
+    val REGEN_LIMIT_STEPS: List<Int> = listOf(0, 25, 50, 75, REGEN_LIMIT_DEFAULT)
+
+    /**
+     * The limit that the firmware applies after one cycle command. Same rule
+     * as cycle_limit() in the firmware: from the car default, go to 0. Else go
+     * to the first step above the current limit, or to the car default.
+     */
+    fun nextRegenLimit(current: Int): Int {
+        if (current > 100) return 0
+        return REGEN_LIMIT_STEPS.firstOrNull { it in 1..100 && it > current } ?: REGEN_LIMIT_DEFAULT
+    }
+
     /** Bind (or clear, with actionValue 0) an N-finger tap to a control action. */
-    fun sendFingerAction(manager: DashKitBleManager, fingers: Int, actionValue: Int): Boolean =
-        send(manager, CMD_MULTI_FINGER_ACTION, (fingers shl 8) or (actionValue and 0xFF))
+    fun sendFingerAction(manager: DashKitBleManager, fingers: Int, actionValue: Int): Boolean {
+        if (actionValue == GESTURE_REGEN_CYCLE && !FirmwareFeatures.supports(FirmwareFeature.REGEN_LIMIT)) return false
+        return send(manager, CMD_MULTI_FINGER_ACTION, (fingers shl 8) or (actionValue and 0xFF))
+    }
 
     /** Enable or disable the firmware's auto wiper-off automation. */
     fun sendWiperOff(manager: DashKitBleManager, enabled: Boolean): Boolean =
@@ -138,11 +164,19 @@ object VehicleControl {
         send(manager, CMD_SPORT_KICKDOWN_THRESHOLD, percent)
 
     /** Pop one door latch (firmware refuses it in R/N/D or while moving). */
-    fun sendDoorUnlatch(manager: DashKitBleManager, door: Int): Boolean =
-        send(manager, CMD_DOOR_UNLATCH, door)
+    fun sendDoorUnlatch(manager: DashKitBleManager, door: Int, onRefused: () -> Unit): Boolean =
+        send(manager, CMD_DOOR_UNLATCH, door, onRefused)
 
-    fun sendAcSwingToggle(manager: DashKitBleManager): Boolean =
-        send(manager, CMD_AC_SWING_TOGGLE, 0)
+    /** Set the regen limit in percent, or [REGEN_LIMIT_DEFAULT] for the car default. */
+    fun sendRegenLimit(manager: DashKitBleManager, percent: Int): Boolean =
+        send(manager, CMD_REGEN_LIMIT_SET, percent)
+
+    /** Step the regen limit: 0 -> 25 -> 50 -> 75 -> car default (value ignored). */
+    fun sendRegenLimitCycle(manager: DashKitBleManager, onRefused: () -> Unit): Boolean =
+        send(manager, CMD_REGEN_LIMIT_CYCLE, 0, onRefused)
+
+    fun sendAcSwingToggle(manager: DashKitBleManager, onRefused: () -> Unit): Boolean =
+        send(manager, CMD_AC_SWING_TOGGLE, 0, onRefused)
 
     fun sendAcSwingSide(manager: DashKitBleManager, side: Int): Boolean =
         send(manager, CMD_AC_SWING_SIDE, side)
@@ -161,12 +195,12 @@ object VehicleControl {
     }
 
     /** Toggle the rear AC fan (firmware flips OFF <-> HIGH; value ignored). */
-    fun sendRearFanToggle(manager: DashKitBleManager): Boolean =
-        send(manager, CMD_REAR_FAN_TOGGLE, 1)
+    fun sendRearFanToggle(manager: DashKitBleManager, onRefused: () -> Unit): Boolean =
+        send(manager, CMD_REAR_FAN_TOGGLE, 1, onRefused)
 
     /** Toggle mirror auto-dip while in reverse (no-op outside reverse; value ignored). */
-    fun sendMirrorDipToggle(manager: DashKitBleManager): Boolean =
-        send(manager, CMD_MIRROR_DIP_TOGGLE, 1)
+    fun sendMirrorDipToggle(manager: DashKitBleManager, onRefused: () -> Unit): Boolean =
+        send(manager, CMD_MIRROR_DIP_TOGGLE, 1, onRefused)
 
     /** Ask the DashKit to reboot (firmware calls esp_restart; value ignored). */
     fun sendReboot(manager: DashKitBleManager): Boolean =
@@ -181,9 +215,10 @@ object VehicleControl {
      * dispatched (not necessarily acknowledged). No-op returning false if the
      * link is down or the control characteristic is unavailable.
      */
-    fun send(manager: DashKitBleManager, opcode: Int, value: Int): Boolean {
+    fun send(manager: DashKitBleManager, opcode: Int, value: Int, onRefused: (() -> Unit)? = null): Boolean {
+        if ((opcode == CMD_CLOSURE || opcode == CMD_DOOR_UNLATCH) && !manager.parkSignal.isParked) return false
         Log.d(TAG, "Sending control 0x%02X value=%d".format(opcode, value and 0xFFFF))
-        return manager.writeCommand(SERVICE_UUID, CONTROL_CHAR_UUID, payload(opcode, value), TAG)
+        return manager.writeCommand(SERVICE_UUID, CONTROL_CHAR_UUID, payload(opcode, value), TAG, onRefused)
     }
 
     fun payload(opcode: Int, value: Int): ByteArray {

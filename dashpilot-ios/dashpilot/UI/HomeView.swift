@@ -5,6 +5,7 @@ struct HomeView: View {
     @Environment(ConnectionViewModel.self) var connectionVM
 
     @AppStorage("pinned_control_id") var pinnedControlId: String = ""
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     // Read the session's cached snapshot immediately when returning to Drive.
     // A new per-view stream starts asynchronously and can flash empty values.
     private var dash: DashState? {
@@ -32,7 +33,8 @@ struct HomeView: View {
                 }
             }
         }
-        .navigationBarHidden(true)
+        // The connection header (ConnectionStatusBar) is the top of this screen.
+        .toolbar(.hidden, for: .navigationBar)
     }
 
     private var portraitContent: some View {
@@ -71,43 +73,38 @@ struct HomeView: View {
     }
 
     private func widgetGrid(fillHeight: Bool) -> some View {
-        VStack(spacing: DashMetrics.gridGap) {
-            HStack(spacing: DashMetrics.gridGap) {
-                Button {
+        // One column with accessibility text sizes, so values and labels fit.
+        let row = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: DashMetrics.gridGap))
+            : AnyLayout(HStackLayout(spacing: DashMetrics.gridGap))
+        return VStack(spacing: DashMetrics.gridGap) {
+            row {
+                InfoWidget(
+                    icon: "battery.100.bolt",
+                    label: "home_widget_battery",
+                    value: socText,
+                    fillHeight: fillHeight
+                ) {
                     navigationPath.append(AppRoute.battery)
-                } label: {
-                    InfoWidget(
-                        icon: "battery.100.bolt",
-                        label: "home_widget_battery",
-                        value: socText,
-                        fillHeight: fillHeight
-                    )
                 }
-                .buttonStyle(.plain)
-                Button {
+                InfoWidget(
+                    icon: "thermometer.medium",
+                    label: "Battery Temp",
+                    value: batteryTempText,
+                    fillHeight: fillHeight
+                ) {
                     navigationPath.append(AppRoute.battery)
-                } label: {
-                    InfoWidget(
-                        icon: "thermometer.medium",
-                        label: "Battery Temp",
-                        value: batteryTempText,
-                        fillHeight: fillHeight
-                    )
                 }
-                .buttonStyle(.plain)
             }
-            HStack(spacing: DashMetrics.gridGap) {
-                Button {
+            row {
+                InfoWidget(
+                    icon: "snowflake",
+                    label: "AC Setpoint",
+                    value: acTempText,
+                    fillHeight: fillHeight
+                ) {
                     navigationPath.append(AppRoute.climate)
-                } label: {
-                    InfoWidget(
-                        icon: "snowflake",
-                        label: "AC Setpoint",
-                        value: acTempText,
-                        fillHeight: fillHeight
-                    )
                 }
-                .buttonStyle(.plain)
                 InfoWidget(
                     icon: "gauge.with.dots.needle.bottom.50percent",
                     label: "Odometer",
@@ -117,6 +114,7 @@ struct HomeView: View {
             }
         }
     }
+
 
     private var pinnedControl: ControlAction? {
         pinnedControlId.isEmpty ? nil : controlById(pinnedControlId)
@@ -130,21 +128,27 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Pinned")
                     .foregroundColor(.dashTextMuted)
-                    .font(.system(size: 13, weight: .semibold))
+                    .dashFont(13, weight: .semibold)
+                    .accessibilityAddTraits(.isHeader)
                 pinnedButton(control)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
+    /// The button confirms door and frunk commands and is disabled in gear
+    /// for closures. A failed command shows its error right below it.
     private func pinnedButton(_ control: ControlAction) -> some View {
-        ControlActionButton(
-            action: control,
-            pinned: true,
-            enabled: connectionVM.bleManager != nil,
-            onTap: { control.perform(connectionVM.bleManager) },
-            onLongPress: {}
-        )
+        VStack(spacing: 8) {
+            ControlActionButton(
+                action: control,
+                pinned: true,
+                enabled: connectionVM.bleManager != nil && control.available(),
+                onTap: { control.perform(connectionVM.bleManager) }
+            )
+            CommandErrorBanner()
+        }
+        .animation(.easeInOut(duration: 0.2), value: CommandFeedback.shared.errorMessage)
     }
 
     private var actionButtons: some View {
@@ -173,28 +177,25 @@ struct HomeView: View {
         let remaining = car.nominalEnergyRemaining
         let buffer = car.energyBuffer
         guard fullPack > 0, remaining > 0, fullPack - buffer > 0 else { return "—" }
-        let soc = Int(((remaining - buffer) / (fullPack - buffer) * 100).rounded())
-        return "\(soc)%"
+        return DashFormat.percent((remaining - buffer) / (fullPack - buffer))
     }
 
     private var acTempText: String {
-        guard let car = dash?.carState, car.acTemp != 0 else { return "—" }
-        return "\(Int(car.acTemp.rounded()))°"
+        guard let state = dash, state.carState.acTemp != 0 else { return "—" }
+        return DashFormat.temperature(state.carState.acTemp, imperial: state.displaySettings.useImperial,
+                                      halfDegrees: true)
     }
 
     private var batteryTempText: String {
-        guard let car = dash?.carState else { return "—" }
-        let tMin = car.packTMin
-        let tMax = car.packTMax
-        guard tMin != 0 || tMax != 0 else { return "—" }
-        let avg = (tMin + tMax) / 2
-        return "\(Int(avg.rounded()))°"
+        guard let state = dash, state.carState.packTempAvailable else { return "—" }
+        let avg = (state.carState.packTMin + state.carState.packTMax) / 2
+        return DashFormat.temperature(avg, imperial: state.displaySettings.useImperial)
     }
 
     private var odometerText: String {
         guard let state = dash, state.carState.odometer > 0 else { return "—" }
         let unit = state.displaySettings.useImperial ? "mi" : "km"
-        return "\(Int(state.carState.odometer.rounded())) \(unit)"
+        return "\(Int(state.carState.odometer.rounded()).formatted()) \(unit)"
     }
 }
 
@@ -203,9 +204,30 @@ private struct InfoWidget: View {
     let label: LocalizedStringKey
     let value: String
     var fillHeight: Bool = false
+    /// Opens the widget's detail screen; nil for a plain card.
+    var onTap: (() -> Void)? = nil
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        if fillHeight {
+        Group {
+            if let onTap {
+                Button(action: onTap) { sizedCard }
+                    .buttonStyle(.plain)
+            } else {
+                sizedCard
+                    .accessibilityElement(children: .ignore)
+            }
+        }
+        // Read as one element: the label, then its value.
+        .accessibilityLabel(Text(label))
+        .accessibilityValue(value == "—" ? Text("No data") : Text(verbatim: value))
+    }
+
+    /// The fixed shape would clip accessibility text sizes; then the card
+    /// takes the height its content needs.
+    @ViewBuilder
+    private var sizedCard: some View {
+        if fillHeight || dynamicTypeSize.isAccessibilitySize {
             card
         } else {
             card.aspectRatio(1.4, contentMode: .fit)
@@ -223,12 +245,13 @@ private struct InfoWidget: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(value)
                     .foregroundColor(.white)
-                    .font(.system(size: 26, weight: .bold))
+                    .dashFont(26, weight: .bold)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                 Text(label)
                     .foregroundColor(.dashTextMuted)
-                    .font(.system(size: 13))
+                    .dashFont(13)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -249,13 +272,15 @@ private struct ActionButton: View {
         Button(action: action) {
             HStack(spacing: 8) {
                 Image(systemName: icon)
-                    .font(.system(size: 20))
+                    .dashFont(20)
+                    .accessibilityHidden(true)
                 Text(label)
-                    .font(.system(size: 16, weight: .semibold))
+                    .dashFont(16, weight: .semibold)
             }
-            .foregroundColor(.white)
+            .foregroundColor(accent ? .dashOnAccent : .white)
+            .padding(.vertical, 8)
             .frame(maxWidth: .infinity)
-            .frame(height: DashMetrics.buttonHeight)
+            .frame(minHeight: DashMetrics.buttonHeight)
         }
         .background(accent ? Color.dashAccent : Color.dashSurface)
         .clipShape(RoundedRectangle(cornerRadius: DashMetrics.corner))

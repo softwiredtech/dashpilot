@@ -392,4 +392,5 @@
     <string name="connection_status_connecting">Csatlakozás…</string>
     <string name="connection_status_not_connected">Nincs kapcsolat</string>
     <string name="connection_status_failed">Sikertelen kapcsolódás — koppints az újrapróbáláshoz</string>
+    <string name="firmware_feature_regen_incompatible">Ez a DashKit-verzió nem támogatja a visszatáplálás korlátozását.</string>
 </resources>

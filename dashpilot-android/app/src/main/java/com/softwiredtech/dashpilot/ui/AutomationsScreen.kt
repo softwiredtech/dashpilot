@@ -2,9 +2,25 @@ package com.softwiredtech.dashpilot.ui
 
 import android.widget.NumberPicker
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.alpha
 import com.softwiredtech.dashpilot.datamodel.dash.AcSwingSettings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.clickable
+import java.text.NumberFormat
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,6 +37,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Air
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Highlight
 import androidx.compose.material.icons.rounded.Speed
@@ -29,6 +46,7 @@ import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -44,9 +62,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.softwiredtech.dashpilot.ble.FeatureSupport
+import com.softwiredtech.dashpilot.ble.FirmwareFeature
+import com.softwiredtech.dashpilot.ble.FirmwareFeatures
+import com.softwiredtech.dashpilot.ble.VehicleControl
+import com.softwiredtech.dashpilot.ui.controls.ControlsState
 import com.softwiredtech.dashpilot.ui.theme.AccentColor
 import com.softwiredtech.dashpilot.ui.theme.DarkColors
 import androidx.compose.ui.res.stringResource
@@ -77,6 +101,10 @@ fun AutomationsScreen(
     onSportKickdownChange: (Boolean) -> Unit,
     sportKickdownPercent: Int,
     onSportKickdownPercentChange: (Int) -> Unit,
+    regenLimit: Int,
+    onRegenLimitChange: (Int) -> Unit,
+    dashKitConnected: Boolean,
+    onUpdateFirmware: () -> Unit,
     onBack: () -> Unit,
     isRoot: Boolean = false
 ) {
@@ -92,10 +120,11 @@ fun AutomationsScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 24.dp)
         ) {
-            if (!isRoot) {
-                ScreenHeader(onBack = onBack)
-                Spacer(modifier = Modifier.height(24.dp))
-            }
+            ScreenHeader(
+                title = stringResource(R.string.home_automations),
+                onBack = if (isRoot) null else onBack
+            )
+            Spacer(modifier = Modifier.height(24.dp))
 
             SectionLabel(stringResource(R.string.automations_section_wipers))
             Spacer(modifier = Modifier.height(8.dp))
@@ -175,6 +204,8 @@ fun AutomationsScreen(
                     }
                 } else null
             )
+            Spacer(modifier = Modifier.height(8.dp))
+            RegenLimitRow(regenLimit, onRegenLimitChange, dashKitConnected, onUpdateFirmware)
         }
     }
 }
@@ -186,7 +217,9 @@ internal fun SectionLabel(text: String) {
         color = DarkColors.TextMuted,
         fontSize = 13.sp,
         fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.padding(start = 4.dp)
+        modifier = Modifier
+            .padding(start = 4.dp)
+            .semantics { heading() }
     )
 }
 
@@ -202,7 +235,8 @@ internal fun NumberPickerFooter(
     var showPicker by remember { mutableStateOf(false) }
     val choices = remember(range, step) { (range step step).toList() }
 
-    Spacer(modifier = Modifier.height(10.dp))
+    // 4 dp plus the taller touch target keeps the chip where it was.
+    Spacer(modifier = Modifier.height(4.dp))
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
@@ -211,17 +245,32 @@ internal fun NumberPickerFooter(
             text = label,
             color = DarkColors.TextMuted,
             fontSize = 14.sp,
-            modifier = Modifier.weight(1f)
+            // The picker button reads it as its label.
+            modifier = Modifier
+                .weight(1f)
+                .clearAndSetSemantics {}
         )
         Row(
             modifier = Modifier
+                // The chip stays compact; the touch target is 48 dp tall.
+                .minimumInteractiveComponentSize()
                 .clip(RoundedCornerShape(10.dp))
                 .background(DarkColors.Background)
-                .clickable { showPicker = true }
+                .clickable(role = Role.Button) { showPicker = true }
+                // "Stop after, 5 min".
+                .semantics {
+                    contentDescription = label
+                    stateDescription = "$value $unit"
+                }
                 .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(text = "$value $unit", color = Color.White, fontSize = 15.sp)
+            Text(
+                text = "$value $unit",
+                color = Color.White,
+                fontSize = 15.sp,
+                modifier = Modifier.clearAndSetSemantics {}
+            )
             Icon(
                 imageVector = Icons.Rounded.ArrowDropDown,
                 contentDescription = null,
@@ -297,6 +346,85 @@ internal fun AcSwingRow(value: AcSwingSettings, onChange: (AcSwingSettings) -> U
     )
 }
 
+// Values for the regen limit choices, in display order.
+private val REGEN_LIMIT_OPTIONS = VehicleControl.REGEN_LIMIT_STEPS
+
+/**
+ * Regen limit. Session-only: shows `ControlsState.regenLimit`,
+ * which the cycle control also moves. It goes back to Default when the
+ * DashKit link drops and when the car shifts into P. Available only while the
+ * car is in gear, and only on firmware that has the command.
+ */
+@Composable
+internal fun RegenLimitRow(
+    value: Int,
+    onChange: (Int) -> Unit,
+    connected: Boolean,
+    onUpdateFirmware: () -> Unit,
+) {
+    val available = ControlsState.regenLimitAvailable
+    // The firmware version is known only while connected.
+    val firmware = if (connected) FirmwareFeatures.support(FirmwareFeature.REGEN_LIMIT) else FeatureSupport.Supported
+    val firmwareReason = firmware.unavailableReason()
+    val percent = remember { NumberFormat.getPercentInstance() }
+    AutomationRow(
+        icon = Icons.Rounded.Bolt,
+        title = stringResource(R.string.automations_regen_limit_title),
+        subtitle = firmwareReason ?: stringResource(
+            if (available) R.string.automations_regen_limit_subtitle
+            else R.string.automations_regen_limit_drive_only
+        ),
+        checked = false,
+        onToggle = null,
+        extraContent = {
+            Spacer(modifier = Modifier.height(12.dp))
+            SegmentedSelector(
+                options = REGEN_LIMIT_OPTIONS.map {
+                    when (it) {
+                        0 -> stringResource(R.string.automations_regen_limit_off)
+                        in 1..100 -> percent.format(it / 100.0)
+                        else -> stringResource(R.string.automations_regen_limit_default)
+                    }
+                },
+                selected = REGEN_LIMIT_OPTIONS.indexOf(value),
+                onSelect = { onChange(REGEN_LIMIT_OPTIONS[it]) },
+                enabled = available
+            )
+            if (value in 1..100 && value !in REGEN_LIMIT_OPTIONS) {
+                Text(stringResource(R.string.control_regen_limit_value, percent.format(value / 100.0)), color = Color.White)
+            }
+            if (firmware is FeatureSupport.NeedsUpdate) {
+                // A direct link, not a description of where the setting is.
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(role = Role.Button, onClick = onUpdateFirmware),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = stringResource(R.string.firmware_feature_update_button),
+                        color = AccentColor,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+    )
+}
+
+/** Why a control is disabled, or null when the feature is supported. */
+@Composable
+internal fun FeatureSupport.unavailableReason(): String? = when (this) {
+    FeatureSupport.Supported -> null
+    FeatureSupport.Incompatible -> stringResource(R.string.firmware_feature_regen_incompatible)
+    FeatureSupport.Unknown -> stringResource(R.string.firmware_feature_reading_version)
+    is FeatureSupport.NeedsUpdate -> stringResource(R.string.firmware_feature_needs_update, minimum)
+}
+
 @Composable
 private fun ChoiceFooter(label: String, options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
     Spacer(modifier = Modifier.height(12.dp))
@@ -311,36 +439,83 @@ internal fun SegmentedSelector(
     selected: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    containerColor: Color = DarkColors.Background
+    containerColor: Color = DarkColors.Background,
+    enabled: Boolean = true
 ) {
-    Row(
-        modifier = modifier
+    // Segments side by side while every label fits on one line; with large
+    // text they stack, full width, so no label gets cut off.
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val measurer = rememberTextMeasurer()
+        val style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        val segmentWidth = with(LocalDensity.current) {
+            (maxWidth - 6.dp - 3.dp * (options.size - 1)).toPx() / options.size
+        }
+        val labelsFit = !constraints.hasBoundedWidth || options.all {
+            measurer.measure(it, style, maxLines = 1).size.width <= segmentWidth
+        }
+        val containerModifier = Modifier
             .fillMaxWidth()
+            .alpha(if (enabled) 1f else 0.4f)
             .clip(RoundedCornerShape(10.dp))
             .background(containerColor)
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp)
-    ) {
-        options.forEachIndexed { index, option ->
-            val isSelected = index == selected
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(if (isSelected) AccentColor else Color.Transparent)
-                    .clickable { onSelect(index) }
-                    .padding(vertical = 8.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = option,
-                    color = if (isSelected) Color.White else DarkColors.TextMuted,
-                    fontSize = 14.sp,
-                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                    maxLines = 1
-                )
+            .padding(3.dp)
+            .selectableGroup()
+        if (labelsFit) {
+            Row(containerModifier, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                options.forEachIndexed { index, option ->
+                    Segment(option, index == selected, enabled, Modifier.weight(1f), maxLines = 1) { onSelect(index) }
+                }
+            }
+        } else {
+            Column(containerModifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                options.forEachIndexed { index, option ->
+                    Segment(option, index == selected, enabled, Modifier.fillMaxWidth(), maxLines = Int.MAX_VALUE) {
+                        onSelect(index)
+                    }
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun Segment(
+    option: String,
+    isSelected: Boolean,
+    enabled: Boolean,
+    modifier: Modifier,
+    maxLines: Int,
+    onSelect: () -> Unit
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            // Disabled, the selection turns gray like a system control.
+            .background(
+                when {
+                    !isSelected -> Color.Transparent
+                    enabled -> AccentColor
+                    else -> Color.White.copy(alpha = 0.16f)
+                }
+            )
+            .selectable(selected = isSelected, enabled = enabled, role = Role.RadioButton, onClick = onSelect)
+            // At least 48 dp tall: the whole segment takes the tap.
+            .heightIn(min = 48.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = option,
+            // Dark text on the accent: white on it is only 2.4:1.
+            color = when {
+                !isSelected -> DarkColors.TextMuted
+                enabled -> DarkColors.Background
+                else -> Color.White
+            },
+            fontSize = 14.sp,
+            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+            textAlign = TextAlign.Center,
+            maxLines = maxLines
+        )
     }
 }
 
@@ -359,10 +534,18 @@ internal fun AutomationRow(
             .background(DarkColors.Surface, RoundedCornerShape(16.dp))
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
+        // One element for TalkBack: a switch named by the title and
+        // subtitle, or the title and subtitle above the footer's controls.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(enabled = onToggle != null) { onToggle?.invoke() },
+                .then(
+                    if (onToggle != null) {
+                        Modifier.toggleable(value = checked, role = Role.Switch, onValueChange = { onToggle() })
+                    } else {
+                        Modifier.semantics(mergeDescendants = true) {}
+                    }
+                ),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
@@ -399,9 +582,12 @@ internal fun AutomationRow(
                 }
             }
             if (onToggle != null) {
+                // The row handles the toggle.
                 Switch(
                     checked = checked,
-                    onCheckedChange = { onToggle() },
+                    onCheckedChange = null,
+                    // Keeps the row as tall as with an interactive switch.
+                    modifier = Modifier.minimumInteractiveComponentSize(),
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = Color.White,
                         checkedTrackColor = AccentColor,

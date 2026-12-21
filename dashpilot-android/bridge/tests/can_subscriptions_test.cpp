@@ -7,6 +7,7 @@
 
 #include "car/can_subscriptions.h"
 #include "car/cars/tesla.h"
+#include "common/vehicle_decoder.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -130,6 +131,30 @@ void probing_does_not_disturb_decoding() {
     CHECK(probeCanSubscriptions(rig.cp, probe2) == first);
 }
 
+void only_current_gear_frames_authorize_park() {
+    for (bool juniper : {false, true}) {
+        Rig rig(juniper ? "new_gen_juniper.dbc" : "bus_1_tesla_vehicle.dbc");
+        VehicleDecoder decoder({rig.dbc, rig.dbc}, {0, 1}, juniper ? "tesla_juniper" : "dashkit");
+        auto gear = rig.ids.at("DI_systemStatus");
+        uint8_t data[8] = {};
+        auto sample = [&](int bus, uint32_t id, size_t length = 8) {
+            decoder.addPacketFrame(bus, id, data, length);
+            decoder.finishPacket();
+            return decoder.takeGearSample();
+        };
+        CHECK(decoder.takeGearSample() == -1);
+        data[2] = 1 << 5;
+        CHECK(sample(0, gear) == 1);
+        CHECK(sample(0, rig.ids.at("DI_speed")) == -1);
+        CHECK(sample(1, gear) == -1);
+        CHECK(sample(0, gear, 3) == 0);
+        data[2] = 7 << 5;
+        CHECK(sample(0, gear) == 0);
+        data[2] = 4 << 5;
+        CHECK(sample(0, gear) == 4);
+    }
+}
+
 void filter_wire_format() {
     // Per bus: [bus][count][id LE32]...
     Subs subs = {{0, 0x118}, {0, 0x129}, {1, 0x405}};
@@ -153,6 +178,7 @@ int main() {
     dashkit_mapper_subscribes_to_what_it_reads();
     juniper_mapper_has_its_own_list();
     probing_does_not_disturb_decoding();
+    only_current_gear_frames_authorize_park();
     filter_wire_format();
 
     if (failures) {

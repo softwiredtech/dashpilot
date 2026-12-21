@@ -36,6 +36,7 @@ enum VehicleControl {
     // source of truth); 0 means "unbound".
     static let cmdMultiFingerAction = 0x40
     static let gestureActionNone = 0
+    static let gestureRegenCycle = 14
 
     // --- Auto wiper-off automation toggle ---
     // Arms/disarms the firmware's auto wiper-off automation. 1=enable,
@@ -104,10 +105,32 @@ enum VehicleControl {
     // 1=enable, 0=disable. Persisted in NVS by the firmware.
     static let cmdTouchAutoHighBeamEnable = 0x51
 
+    // --- Regen limit ---
+    // Value 0..100 = regen limit in percent (0 = regen off). Any value above
+    // 100 clears the override (car default). Not persisted. The firmware
+    // reports the limit in the CAN stream (status bus 0xDA, id 0x7DA) at each
+    // change and every second. It resets the limit in P, when the drive
+    // inverter goes silent, and on reboot. It only acts in R/N/D.
+    static let cmdRegenLimitSet = 0x56
+    // Steps 0 -> 25 -> 50 -> 75 -> car default. Value ignored.
+    static let cmdRegenLimitCycle = 0x55
+    static let regenLimitDefault = 0xFF
+    /// The steps of `cmdRegenLimitCycle`, in firmware order.
+    static let regenLimitSteps = [0, 25, 50, 75, regenLimitDefault]
+
+    /// The limit that the firmware applies after one cycle command. Same rule
+    /// as cycle_limit() in the firmware: from the car default, go to 0. Else go
+    /// to the first step above the current limit, or to the car default.
+    static func nextRegenLimit(after current: Int) -> Int {
+        if current > 100 { return 0 }
+        return regenLimitSteps.first { (1...100).contains($0) && $0 > current } ?? regenLimitDefault
+    }
+
     /// Bind (or clear, with actionValue 0) an N-finger tap to a control action.
     @discardableResult
     static func sendFingerAction(_ manager: DashKitBleManager, fingers: Int, actionValue: Int) -> Bool {
-        send(manager, opcode: cmdMultiFingerAction, value: (fingers << 8) | (actionValue & 0xFF))
+        if actionValue == gestureRegenCycle && !FirmwareFeatures.shared.supports(.regenLimit) { return false }
+        return send(manager, opcode: cmdMultiFingerAction, value: (fingers << 8) | (actionValue & 0xFF))
     }
 
     /// Enable or disable the firmware's auto wiper-off automation.
@@ -141,14 +164,14 @@ enum VehicleControl {
 
     /// Toggle the rear AC fan (firmware flips OFF <-> HIGH; value ignored).
     @discardableResult
-    static func sendRearFanToggle(_ manager: DashKitBleManager) -> Bool {
-        send(manager, opcode: cmdRearFanToggle, value: 1)
+    static func sendRearFanToggle(_ manager: DashKitBleManager, onRefused: @escaping () -> Void) -> Bool {
+        send(manager, opcode: cmdRearFanToggle, value: 1, onRefused: onRefused)
     }
 
     /// Toggle mirror auto-dip while in reverse (no-op outside reverse; value ignored).
     @discardableResult
-    static func sendMirrorDipToggle(_ manager: DashKitBleManager) -> Bool {
-        send(manager, opcode: cmdMirrorDipToggle, value: 1)
+    static func sendMirrorDipToggle(_ manager: DashKitBleManager, onRefused: @escaping () -> Void) -> Bool {
+        send(manager, opcode: cmdMirrorDipToggle, value: 1, onRefused: onRefused)
     }
 
     /// Ask the DashKit to reboot (firmware calls esp_restart; value ignored).
@@ -187,13 +210,25 @@ enum VehicleControl {
 
     /// Pop one door latch (firmware only acts outside R/N/D).
     @discardableResult
-    static func sendDoorUnlatch(_ manager: DashKitBleManager, door: Int) -> Bool {
-        send(manager, opcode: cmdDoorUnlatch, value: door)
+    static func sendDoorUnlatch(_ manager: DashKitBleManager, door: Int, onRefused: @escaping () -> Void) -> Bool {
+        send(manager, opcode: cmdDoorUnlatch, value: door, onRefused: onRefused)
+    }
+
+    /// Set the regen limit in percent, or `regenLimitDefault` for the car default.
+    @discardableResult
+    static func sendRegenLimit(_ manager: DashKitBleManager, percent: Int) -> Bool {
+        send(manager, opcode: cmdRegenLimitSet, value: percent)
+    }
+
+    /// Step the regen limit: 0 -> 25 -> 50 -> 75 -> car default (value ignored).
+    @discardableResult
+    static func sendRegenLimitCycle(_ manager: DashKitBleManager, onRefused: @escaping () -> Void) -> Bool {
+        send(manager, opcode: cmdRegenLimitCycle, value: 0, onRefused: onRefused)
     }
 
     @discardableResult
-    static func sendAcSwingToggle(_ manager: DashKitBleManager) -> Bool {
-        send(manager, opcode: cmdAcSwingToggle, value: 0)
+    static func sendAcSwingToggle(_ manager: DashKitBleManager, onRefused: @escaping () -> Void) -> Bool {
+        send(manager, opcode: cmdAcSwingToggle, value: 0, onRefused: onRefused)
     }
 
     @discardableResult
@@ -210,17 +245,11 @@ enum VehicleControl {
     /// dispatched (not necessarily acknowledged). No-op returning false when
     /// the link is down or the control characteristic is unavailable.
     @discardableResult
-    static func send(_ manager: DashKitBleManager, opcode: Int, value: Int) -> Bool {
-        guard let characteristic = manager.characteristic(
-            service: DashKitGatt.canService,
-            characteristic: DashKitGatt.controlCharacteristic
-        ), let peripheral = manager.peripheral else {
-            print("[VehicleControl] no connection; cannot send command 0x\(String(opcode, radix: 16))")
-            return false
-        }
+    static func send(_ manager: DashKitBleManager, opcode: Int, value: Int, onRefused: (() -> Void)? = nil) -> Bool {
         print("[VehicleControl] sending control 0x\(String(opcode, radix: 16)) value=\(value & 0xFFFF)")
-        peripheral.writeValue(payload(opcode: opcode, value: value), for: characteristic, type: .withResponse)
-        return true
+        return manager.writeControl(payload(opcode: opcode, value: value),
+                                    requiresPark: opcode == cmdClosure || opcode == cmdDoorUnlatch,
+                                    onRefused: onRefused)
     }
 
     static func payload(opcode: Int, value: Int) -> Data {

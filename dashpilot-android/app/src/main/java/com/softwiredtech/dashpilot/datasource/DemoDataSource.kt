@@ -126,6 +126,7 @@ class DemoDataSource : IDataSource {
                 packCurrent = packCurrent,
                 packTMin = 22f,
                 packTMax = 28f,
+                packTempAvailable = true,
                 odometer = (42000 + t * 0.01).toFloat(),
                 acTemp = 22f,
                 acTempRight = 21f,

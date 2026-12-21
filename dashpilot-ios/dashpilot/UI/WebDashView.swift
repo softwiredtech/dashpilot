@@ -97,11 +97,77 @@ enum DashAppDataStore {
     }
 }
 
-struct WebDashView: UIViewRepresentable {
+enum WebDashLoadState {
+    case loading, loaded, failed
+}
+
+/// A web dashboard with a loading indicator and a retry screen, so a failed
+/// load doesn't leave a black screen.
+struct WebDashView: View {
 
     let url: String
     let incomingMessages: AsyncStream<DashState>
     var onEditingChange: (Bool) -> Void = { _ in }
+
+    @State private var loadState = WebDashLoadState.loading
+    @State private var retryCount = 0
+
+    var body: some View {
+        ZStack {
+            WebDashWebView(url: url, incomingMessages: incomingMessages, retryCount: retryCount,
+                           onEditingChange: onEditingChange,
+                           onLoadStateChange: { loadState = $0 })
+            switch loadState {
+            case .loading:
+                ProgressView()
+                    .controlSize(.large)
+                    .tint(.white)
+                    .allowsHitTesting(false)
+            case .failed:
+                DashLoadFailedView {
+                    loadState = .loading
+                    retryCount += 1
+                }
+            case .loaded:
+                EmptyView()
+            }
+        }
+    }
+}
+
+/// Shown when a dashboard can't load: what happened and how to retry.
+struct DashLoadFailedView: View {
+    let retry: () -> Void
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Text("Couldn't load the dashboard.")
+                .dashFont(17, weight: .semibold)
+                .foregroundColor(.white)
+                .multilineTextAlignment(.center)
+            Button(action: retry) {
+                Text("Try Again")
+                    .dashFont(16, weight: .semibold)
+                    .foregroundColor(.dashOnAccent)
+                    .padding(.horizontal, 24)
+                    .frame(minHeight: 44)
+                    .background(Color.dashAccent, in: Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.black)
+    }
+}
+
+private struct WebDashWebView: UIViewRepresentable {
+
+    let url: String
+    let incomingMessages: AsyncStream<DashState>
+    let retryCount: Int
+    var onEditingChange: (Bool) -> Void = { _ in }
+    var onLoadStateChange: (WebDashLoadState) -> Void = { _ in }
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
@@ -133,11 +199,22 @@ struct WebDashView: UIViewRepresentable {
         context.coordinator.webView = webView
         context.coordinator.incomingMessages = incomingMessages
         context.coordinator.onEditingChange = onEditingChange
+        context.coordinator.onLoadStateChange = onLoadStateChange
+        context.coordinator.lastRetryCount = retryCount
 
+        var request: URLRequest?
         if url.hasPrefix("http"), let remote = URL(string: url) {
-            webView.load(URLRequest(url: remote))
+            request = URLRequest(url: remote)
         } else if Self.localApps.contains(url) {
-            webView.load(URLRequest(url: URL(string: "app://localhost/index.html")!))
+            request = URLRequest(url: URL(string: "app://localhost/index.html")!)
+        }
+        context.coordinator.initialRequest = request
+        if let request {
+            webView.load(request)
+        } else {
+            // Nothing to load; say so instead of spinning forever.
+            let onLoadStateChange = onLoadStateChange
+            DispatchQueue.main.async { onLoadStateChange(.failed) }
         }
 
         return webView
@@ -145,6 +222,11 @@ struct WebDashView: UIViewRepresentable {
 
     func updateUIView(_ uiView: WKWebView, context: Context) {
         context.coordinator.onEditingChange = onEditingChange
+        context.coordinator.onLoadStateChange = onLoadStateChange
+        if retryCount != context.coordinator.lastRetryCount {
+            context.coordinator.lastRetryCount = retryCount
+            context.coordinator.retry()
+        }
     }
 
     // The content controller retains its handlers (and so the coordinator) until removed.
@@ -160,11 +242,48 @@ struct WebDashView: UIViewRepresentable {
         weak var webView: WKWebView?
         var incomingMessages: AsyncStream<DashState>?
         var onEditingChange: (Bool) -> Void = { _ in }
+        var onLoadStateChange: (WebDashLoadState) -> Void = { _ in }
         var appId: String?
+        var initialRequest: URLRequest?
+        var lastRetryCount = 0
         private var receiveTask: Task<Void, Never>?
+
+        func retry() {
+            guard let webView, let initialRequest else { return }
+            webView.load(initialRequest)
+        }
+
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            loadFailed(error)
+        }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
+                     withError error: Error) {
+            loadFailed(error)
+        }
+
+        private func loadFailed(_ error: Error) {
+            // A navigation replaced by a newer one (a reload, a link) is not a failure.
+            if (error as NSError).code == NSURLErrorCancelled { return }
+            print("[WebDashView] load failed: \(error)")
+            onLoadStateChange(.failed)
+        }
+
+        // WebKit can kill the page's process (memory pressure, a crash); the
+        // view then stays blank until the page is loaded again.
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            onEditingChange(false)
+            onLoadStateChange(.loading)
+            if webView.url != nil {
+                webView.reload()
+            } else {
+                retry()
+            }
+        }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             onEditingChange(false)
+            onLoadStateChange(.loaded)
             // The stream has a single consumer, and cancelling the task that
             // iterates it terminates it for good. So start once and keep that
             // task across reloads (content-process recovery, location.reload());

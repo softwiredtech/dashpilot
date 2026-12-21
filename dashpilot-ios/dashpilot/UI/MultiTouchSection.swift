@@ -5,6 +5,10 @@ private let fingerCounts = 3...5
 
 private let fingerActionsKey = "finger_actions"
 
+/// A trigger row without an action yet. The firmware gets "none" for it, so a
+/// new row arms nothing until the user picks an action.
+let unassignedControlId = "none"
+
 struct FingerAction: Identifiable, Equatable {
     let id = UUID()
     var fingerCount: Int
@@ -22,7 +26,7 @@ struct MultiTouchSection: View {
             Spacer().frame(height: 4)
             Text("Bind 3-, 4-, or 5-finger infotainment taps to a control")
                 .foregroundColor(.dashTextMuted)
-                .font(.system(size: 13))
+                .dashFont(13)
                 .padding(.leading, 4)
             if connectionVM.haHooks.isEmpty {
                 Spacer().frame(height: 4)
@@ -40,6 +44,10 @@ struct MultiTouchSection: View {
                     haHooks: connectionVM.haHooks,
                     onRemove: { removeAction(action) }
                 )
+                if action.controlId == regenLimitCycleControlId,
+                   let reason = FirmwareFeatures.shared.support(for: .regenLimit).unavailableReason {
+                    Text(reason).foregroundColor(.dashTextMuted)
+                }
                 Spacer().frame(height: 12)
             }
 
@@ -84,8 +92,7 @@ struct MultiTouchSection: View {
     }
 
     private func addAction(fingerCount: Int) {
-        guard let firstControl = vehicleControls.first else { return }
-        fingerActions.append(FingerAction(fingerCount: fingerCount, controlId: firstControl.id))
+        fingerActions.append(FingerAction(fingerCount: fingerCount, controlId: unassignedControlId))
     }
 
     private func removeAction(_ action: FingerAction) {
@@ -112,7 +119,7 @@ struct MultiTouchSection: View {
                   let fingers = Int(parts[0]),
                   fingerCounts.contains(fingers),
                   !seen.contains(fingers),
-                  controlById(String(parts[1])) != nil || hookControlIds.contains(String(parts[1]))
+                  controlById(String(parts[1])) != nil || hookControlIds.contains(String(parts[1])) || parts[1] == unassignedControlId
             else { continue }
             seen.insert(fingers)
             result.append(FingerAction(fingerCount: fingers, controlId: String(parts[1])))
@@ -133,6 +140,7 @@ private struct FingerActionRow: View {
     let fingerOptions: [Int]
     let haHooks: [HomeAssistantWebhooks.Hook]
     let onRemove: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var actionOptions: [String] {
         vehicleControls.map(\.id) + haHooks.map { HomeAssistantWebhooks.controlId($0.id) }
@@ -147,66 +155,120 @@ private struct FingerActionRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 6) {
-            DropdownPicker(
-                selectedLabel: "\(action.fingerCount)",
-                options: fingerOptions,
-                optionLabel: { "\($0)" },
-                onSelect: { action.fingerCount = $0 }
-            )
-
-            Text("fingers")
-                .foregroundColor(.dashTextMuted)
-                .font(.system(size: 14))
-                .padding(.trailing, 4)
-
-            Text("action:")
-                .foregroundColor(.dashTextMuted)
-                .font(.system(size: 14))
-
-            DropdownPicker(
-                selectedLabel: actionLabel(action.controlId),
-                options: actionOptions,
-                optionLabel: actionLabel,
-                onSelect: { action.controlId = $0 }
-            )
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            Button(action: onRemove) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(.dashTextMuted)
-                    .frame(width: 32, height: 32)
+        Group {
+            // With accessibility text sizes one line can't hold it all, so the
+            // action gets a line of its own.
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        fingerPicker
+                        fingersText
+                        Spacer(minLength: 0)
+                        removeButton
+                    }
+                    actionText
+                    actionPicker
+                }
+            } else {
+                HStack(spacing: 6) {
+                    fingerPicker
+                    fingersText
+                        .padding(.trailing, 4)
+                    actionText
+                    actionPicker
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    removeButton
+                }
             }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .background(Color.dashSurface)
         .clipShape(RoundedRectangle(cornerRadius: DashMetrics.corner))
+        .accessibilityElement(children: .contain)
+    }
+
+    private var fingerPicker: some View {
+        DropdownPicker(
+            name: "Fingers",
+            selectedLabel: "\(action.fingerCount)",
+            options: fingerOptions,
+            optionLabel: { "\($0)" },
+            onSelect: { action.fingerCount = $0 }
+        )
+    }
+
+    // The pickers say what they set, so VoiceOver skips these two.
+    private var fingersText: some View {
+        Text("fingers")
+            .foregroundColor(.dashTextMuted)
+            .dashFont(14)
+            .accessibilityHidden(true)
+    }
+
+    private var actionText: some View {
+        Text("action:")
+            .foregroundColor(.dashTextMuted)
+            .dashFont(14)
+            .accessibilityHidden(true)
+    }
+
+    private var actionPicker: some View {
+        DropdownPicker(
+            name: "Action",
+            selectedLabel: action.controlId == unassignedControlId
+                ? String(localized: "Choose action")
+                : actionLabel(action.controlId),
+            options: actionOptions,
+            optionLabel: actionLabel,
+            onSelect: { action.controlId = $0 },
+            unavailableReason: { id in
+                id == regenLimitCycleControlId ? FirmwareFeatures.shared.support(for: .regenLimit).unavailableReason : nil
+            }
+        )
+    }
+
+    private var removeButton: some View {
+        Button(action: onRemove) {
+            Image(systemName: "xmark")
+                .dashFont(16, weight: .semibold)
+                .foregroundColor(.dashTextMuted)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Remove trigger")
     }
 }
 
 private struct DropdownPicker<T>: View {
+    /// What the menu sets, for VoiceOver.
+    let name: LocalizedStringKey
     let selectedLabel: String
     let options: [T]
     let optionLabel: (T) -> String
     let onSelect: (T) -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    var unavailableReason: (T) -> LocalizedStringKey? = { _ in nil }
 
     var body: some View {
         Menu {
             ForEach(options.indices, id: \.self) { index in
-                Button(optionLabel(options[index])) {
-                    onSelect(options[index])
+                let option = options[index]
+                let reason = unavailableReason(option)
+                Button { onSelect(option) } label: {
+                    Text(optionLabel(option))
+                    if let reason { Text(reason) }
                 }
+                .disabled(reason != nil)
             }
         } label: {
             HStack(spacing: 2) {
                 Text(selectedLabel)
                     .foregroundColor(.white)
-                    .font(.system(size: 15))
-                    .lineLimit(1)
+                    .dashFont(15)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 11, weight: .semibold))
+                    .dashFont(11, weight: .semibold)
                     .foregroundColor(.dashTextMuted)
             }
             .padding(.leading, 12)
@@ -214,7 +276,13 @@ private struct DropdownPicker<T>: View {
             .padding(.vertical, 10)
             .background(Color.dashBackground)
             .clipShape(RoundedRectangle(cornerRadius: DashMetrics.smallCorner))
+            // The chip stays compact; the tap area is 44 pt tall.
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
+        // "Fingers, 3" and "Action, Trunk".
+        .accessibilityLabel(Text(name))
+        .accessibilityValue(Text(verbatim: selectedLabel))
     }
 }
 
@@ -229,14 +297,16 @@ private struct AddTriggerButton: View {
         Button(action: onTap) {
             HStack(spacing: 8) {
                 Image(systemName: "plus")
-                    .font(.system(size: 18, weight: .semibold))
+                    .dashFont(18, weight: .semibold)
                     .foregroundColor(.dashAccent)
+                    .accessibilityHidden(true)
                 Text("Add trigger")
                     .foregroundColor(.dashAccent)
-                    .font(.system(size: 15, weight: .semibold))
+                    .dashFont(15, weight: .semibold)
             }
             .padding(.horizontal, 4)
-            .padding(.vertical, 8)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
     }
 }

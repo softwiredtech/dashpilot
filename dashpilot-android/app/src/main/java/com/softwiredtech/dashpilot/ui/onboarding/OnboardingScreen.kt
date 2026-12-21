@@ -34,6 +34,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -115,12 +117,14 @@ private fun TopBar(showSkip: Boolean, onSkip: () -> Unit) {
             fontSize = OnboardingTokens.TopTitle,
             fontWeight = FontWeight.Medium,
             letterSpacing = (-0.5).sp,
+            modifier = Modifier.semantics { heading() },
         )
         if (showSkip) {
             TextButton(onClick = onSkip) {
                 Text(
                     text = stringResource(R.string.onboarding_skip),
-                    color = OnboardingColors.TextMuted,
+                    // TextMuted is 4.4:1 on black; TextSecondary is 6.3:1.
+                    color = OnboardingColors.TextSecondary,
                     fontSize = OnboardingTokens.Body,
                 )
             }
@@ -147,7 +151,7 @@ private fun StepIndicator(total: Int, current: Int) {
         Spacer(Modifier.width(4.dp))
         Text(
             text = stringResource(R.string.onboarding_step_progress, current, total),
-            color = OnboardingColors.TextMuted,
+            color = OnboardingColors.TextSecondary,
             fontSize = OnboardingTokens.Caption,
         )
     }

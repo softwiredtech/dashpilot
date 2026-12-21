@@ -393,4 +393,5 @@
     <string name="connection_status_connecting">Verbinde…</string>
     <string name="connection_status_not_connected">Nicht verbunden</string>
     <string name="connection_status_failed">Verbindung fehlgeschlagen — tippen zum Wiederholen</string>
+    <string name="firmware_feature_regen_incompatible">Diese DashKit-Version unterstützt keine Rekuperationsbegrenzung.</string>
 </resources>

@@ -1,15 +1,20 @@
 package com.softwiredtech.dashpilot.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -33,7 +38,6 @@ import kotlinx.coroutines.flow.Flow
 private const val DASH_VIEW_MODEL = "DashViewModel"
 private const val ARTBOARD_HEIGHT = 1080f
 
-@OptIn(ExperimentalDeferredRendering::class)
 @Composable
 fun RiveDashView(
     assetName: String,
@@ -42,7 +46,25 @@ fun RiveDashView(
     fileUri: String? = null,
     useGpuCanvas: Boolean = false
 ) {
-    val systemDarkMode = isSystemInDarkTheme()
+    // Bumped by Try Again to load the file afresh.
+    var attempt by remember { mutableIntStateOf(0) }
+    key(attempt) {
+        RiveDashContent(assetName, dashStateFlow, onError, fileUri, useGpuCanvas, onRetry = { attempt++ })
+    }
+}
+
+@OptIn(ExperimentalDeferredRendering::class)
+@Composable
+private fun RiveDashContent(
+    assetName: String,
+    dashStateFlow: Flow<DashState>,
+    onError: ((message: String) -> Unit),
+    fileUri: String?,
+    useGpuCanvas: Boolean,
+    onRetry: () -> Unit
+) {
+    // The app is dark-only (iOS forces dark too), so do not follow the system setting.
+    val systemDarkMode = true
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
@@ -55,6 +77,7 @@ fun RiveDashView(
         val riveWorker = if (useGpuCanvas) rememberDeferredRiveWorker() else rememberRiveWorkerOrNull(errorState)
         if (riveWorker == null) {
             onError(errorState.value.toString())
+            DashLoadFailed(onRetry)
             return@BoxWithConstraints
         }
 
@@ -74,12 +97,16 @@ fun RiveDashView(
 
         if (riveSource == null) {
             onError("Failed to read rive file from: $fileUri")
+            DashLoadFailed(onRetry)
             return@BoxWithConstraints
         }
 
         when (val riveFile = rememberRiveFile(riveSource, riveWorker)) {
-            is Result.Loading -> {}
-            is Result.Error -> onError(riveFile.throwable.toString())
+            is Result.Loading -> LoadingIndicator(systemDarkMode)
+            is Result.Error -> {
+                onError(riveFile.throwable.toString())
+                DashLoadFailed(onRetry)
+            }
             is Result.Success -> {
                 val file = riveFile.value
                 val properties by produceState<Map<String, PropertyDataType>?>(null, file) {
@@ -92,7 +119,7 @@ fun RiveDashView(
                     }.getOrDefault(emptyMap())
                 }
                 when {
-                    properties == null -> {}
+                    properties == null -> LoadingIndicator(systemDarkMode)
                     properties!!.isEmpty() -> {
                         onError("No $DASH_VIEW_MODEL in this file")
                         Rive(file, fit = fit)
@@ -102,6 +129,14 @@ fun RiveDashView(
             }
         }
     }
+}
+
+@Composable
+private fun BoxScope.LoadingIndicator(darkMode: Boolean) {
+    CircularProgressIndicator(
+        color = if (darkMode) Color.White else Color.Black,
+        modifier = Modifier.align(Alignment.Center)
+    )
 }
 
 @Composable

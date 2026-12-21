@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Full-screen onboarding pager shown when a DashKit is found nearby but has
-/// not been set up on this phone yet (port of the Android `OnboardingScreen`).
+/// Full-screen onboarding pager shown at launch until it is finished or
+/// skipped (port of the Android `OnboardingScreen`).
 /// Two pages — pairing and tips — behind a 3-step indicator where the pairing
 /// page counts as two steps (searching → paired). Skip is only offered on the
 /// pairing page.
@@ -44,13 +44,15 @@ struct OnboardingView: View {
                     }
                     .tag(Self.pairingPage)
 
-                    FadeUpOnEnter {
-                        OnboardingTipsPage(onAdvance: onFinish)
+                    // Hide the next page until pairing succeeds. ScrollView must stay active on short screens.
+                    if canAdvance {
+                        FadeUpOnEnter {
+                            OnboardingTipsPage(onAdvance: onFinish)
+                        }
+                        .tag(Self.tipsPage)
                     }
-                    .tag(Self.tipsPage)
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
-                .scrollDisabled(!canAdvance)
             }
             .padding(.horizontal, 16)
         }
@@ -60,16 +62,22 @@ struct OnboardingView: View {
         HStack {
             Text("Setup")
                 .foregroundColor(OnboardingStyle.textPrimary)
-                .font(.system(size: OnboardingStyle.topTitleSize, weight: .medium))
+                .dashFont(OnboardingStyle.topTitleSize, weight: .medium)
                 .kerning(-0.5)
+                .accessibilityAddTraits(.isHeader)
             Spacer()
             if onPairingPage {
-                Button("Skip", action: onSkip)
-                    .foregroundColor(OnboardingStyle.textMuted)
-                    .font(.system(size: OnboardingStyle.bodySize))
+                // textMuted is 4.4:1 on black; textSecondary is 6.3:1.
+                Button(action: onSkip) {
+                    Text("Skip")
+                        .foregroundColor(OnboardingStyle.textSecondary)
+                        .dashFont(OnboardingStyle.bodySize)
+                        .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                        .contentShape(Rectangle())
+                }
             }
         }
-        .frame(height: 44)
+        .frame(minHeight: 44)
     }
 
     private var stepIndicator: some View {
@@ -81,8 +89,8 @@ struct OnboardingView: View {
             }
             Spacer().frame(width: 4)
             Text("\(currentStep) of \(Self.totalSteps)")
-                .foregroundColor(OnboardingStyle.textMuted)
-                .font(.system(size: OnboardingStyle.captionSize))
+                .foregroundColor(OnboardingStyle.textSecondary)
+                .dashFont(OnboardingStyle.captionSize)
             Spacer()
         }
         .animation(.easeInOut(duration: 0.25), value: currentStep)

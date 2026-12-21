@@ -1,5 +1,6 @@
 package com.softwiredtech.dashpilot.ui
 
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -8,7 +9,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,13 +24,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.BluetoothDisabled
 import androidx.compose.material.icons.rounded.DeviceThermostat
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -42,6 +46,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -50,15 +60,18 @@ import com.softwiredtech.dashpilot.BuildConfig
 import com.softwiredtech.dashpilot.ble.TeslaStatus
 import com.softwiredtech.dashpilot.datamodel.dash.CarState
 import com.softwiredtech.dashpilot.datamodel.dash.DashState
+import com.softwiredtech.dashpilot.datasource.BleIssue
 import com.softwiredtech.dashpilot.datasource.ConnectionStatus
 import com.softwiredtech.dashpilot.datasource.DashKitBleManager
 import com.softwiredtech.dashpilot.datasource.DataSourceType
 import com.softwiredtech.dashpilot.ui.controls.ControlAction
+import com.softwiredtech.dashpilot.ui.controls.CommandErrorBanner
 import com.softwiredtech.dashpilot.ui.controls.ControlActionButton
 import com.softwiredtech.dashpilot.ui.controls.controlById
 import com.softwiredtech.dashpilot.ui.tesla.TeslaTile
 import com.softwiredtech.dashpilot.ui.theme.AccentColor
 import com.softwiredtech.dashpilot.ui.theme.DarkColors
+import com.softwiredtech.dashpilot.ui.theme.OnAccentColor
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.roundToInt
@@ -125,6 +138,9 @@ fun HomeScreen(
 private val ScreenPadding = 24.dp
 private val GridGap = 16.dp
 
+// From this font scale on, the widgets stack in one column.
+private const val LargeFontScale = 1.5f
+
 @Composable
 private fun ConnectedHomeContent(
     dashState: StateFlow<DashState>?,
@@ -153,6 +169,7 @@ private fun ConnectedHomeContent(
     val resetPending by (teslaResetPending ?: idleReset).collectAsState()
     val pinned = controlById(pinnedControlId)
     val driveEnabled = connectionStatus == ConnectionStatus.Connected
+    val onConnectDashKit = { onConnect("", DataSourceType.DASHKIT) }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val landscape = maxWidth > maxHeight
@@ -181,7 +198,7 @@ private fun ConnectedHomeContent(
                     onBattery = onBattery,
                     onClimate = onClimate,
                     onDrive = onDrive,
-                    driveEnabled = driveEnabled
+                    driveEnabled = driveEnabled,
                 )
             } else {
                 PortraitContent(
@@ -198,7 +215,7 @@ private fun ConnectedHomeContent(
                     onBattery = onBattery,
                     onClimate = onClimate,
                     onDrive = onDrive,
-                    driveEnabled = driveEnabled
+                    driveEnabled = driveEnabled,
                 )
             }
         }
@@ -220,7 +237,7 @@ private fun PortraitContent(
     onBattery: () -> Unit,
     onClimate: () -> Unit,
     onDrive: () -> Unit,
-    driveEnabled: Boolean
+    driveEnabled: Boolean,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         ConnectionStatusBar(connectionStatus, activeSourceType, onConnectDashKit)
@@ -240,7 +257,8 @@ private fun PortraitContent(
                 text = stringResource(R.string.home_pinned),
                 color = DarkColors.TextMuted,
                 fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.semantics { heading() }
             )
             Spacer(modifier = Modifier.height(8.dp))
             PinnedButton(action = action, bleManager = bleManager)
@@ -267,28 +285,27 @@ private fun LandscapeContent(
     onBattery: () -> Unit,
     onClimate: () -> Unit,
     onDrive: () -> Unit,
-    driveEnabled: Boolean
+    driveEnabled: Boolean,
 ) {
-    // Exactly one screen tall, so landscape never scrolls: the connection
-    // header sits on top as in portrait and the grid takes what is left (its
-    // tiles switch to a compact layout when that is little).
+    // The two-row grid fits one screen. Stacked widgets need their full height so the outer column can scroll.
+    val fillHeight = LocalDensity.current.fontScale < LargeFontScale
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(minHeight)
+            .then(if (fillHeight) Modifier.height(minHeight) else Modifier)
     ) {
         ConnectionStatusBar(connectionStatus, activeSourceType, onConnectDashKit)
         Spacer(modifier = Modifier.height(GridGap))
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
+                .then(if (fillHeight) Modifier.weight(1f) else Modifier),
             horizontalArrangement = Arrangement.spacedBy(ScreenPadding)
         ) {
             WidgetGrid(
                 car = car,
                 useImperial = useImperial,
-                fillHeight = true,
+                fillHeight = fillHeight,
                 onBattery = onBattery,
                 onClimate = onClimate,
                 modifier = Modifier
@@ -323,64 +340,91 @@ private fun WidgetGrid(
     onClimate: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    // One column with large text, so values and labels fit.
+    val stacked = LocalDensity.current.fontScale >= LargeFontScale
+    val battery: @Composable (Modifier) -> Unit = {
+        InfoWidget(
+            icon = Icons.Rounded.BatteryChargingFull,
+            label = stringResource(R.string.home_widget_battery),
+            value = socText(car),
+            fillHeight = fillHeight,
+            stacked = stacked,
+            modifier = it,
+            onClick = onBattery
+        )
+    }
+    val batteryTemp: @Composable (Modifier) -> Unit = {
+        InfoWidget(
+            icon = Icons.Rounded.DeviceThermostat,
+            label = stringResource(R.string.home_widget_battery_temp),
+            value = batteryTempText(car, useImperial),
+            fillHeight = fillHeight,
+            stacked = stacked,
+            modifier = it,
+            onClick = onBattery
+        )
+    }
+    val acTemp: @Composable (Modifier) -> Unit = {
+        InfoWidget(
+            icon = Icons.Rounded.AcUnit,
+            label = stringResource(R.string.home_widget_ac_temp),
+            value = acTempText(car.acTemp, useImperial),
+            fillHeight = fillHeight,
+            stacked = stacked,
+            modifier = it,
+            onClick = onClimate
+        )
+    }
+    val odometer: @Composable (Modifier) -> Unit = {
+        InfoWidget(
+            icon = Icons.Rounded.Speed,
+            label = stringResource(R.string.home_widget_odometer),
+            value = odometerText(car.odometer, useImperial),
+            fillHeight = fillHeight,
+            stacked = stacked,
+            modifier = it
+        )
+    }
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(GridGap)
     ) {
         val rowModifier = if (fillHeight) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth()
-        Row(
-            modifier = rowModifier,
-            horizontalArrangement = Arrangement.spacedBy(GridGap)
-        ) {
-            InfoWidget(
-                icon = Icons.Rounded.BatteryChargingFull,
-                label = stringResource(R.string.home_widget_battery),
-                value = socText(car),
-                fillHeight = fillHeight,
-                modifier = Modifier.weight(1f),
-                onClick = onBattery
-            )
-            InfoWidget(
-                icon = Icons.Rounded.DeviceThermostat,
-                label = stringResource(R.string.home_widget_battery_temp),
-                value = batteryTempText(car),
-                fillHeight = fillHeight,
-                modifier = Modifier.weight(1f),
-                onClick = onBattery
-            )
-        }
-        Row(
-            modifier = rowModifier,
-            horizontalArrangement = Arrangement.spacedBy(GridGap)
-        ) {
-            InfoWidget(
-                icon = Icons.Rounded.AcUnit,
-                label = stringResource(R.string.home_widget_ac_temp),
-                value = tempText(car.acTemp),
-                fillHeight = fillHeight,
-                modifier = Modifier.weight(1f),
-                onClick = onClimate
-            )
-            InfoWidget(
-                icon = Icons.Rounded.Speed,
-                label = stringResource(R.string.home_widget_odometer),
-                value = odometerText(car.odometer, useImperial),
-                fillHeight = fillHeight,
-                modifier = Modifier.weight(1f)
-            )
+        if (stacked) {
+            listOf(battery, batteryTemp, acTemp, odometer).forEach { it(rowModifier) }
+        } else {
+            Row(
+                modifier = rowModifier,
+                horizontalArrangement = Arrangement.spacedBy(GridGap)
+            ) {
+                battery(Modifier.weight(1f))
+                batteryTemp(Modifier.weight(1f))
+            }
+            Row(
+                modifier = rowModifier,
+                horizontalArrangement = Arrangement.spacedBy(GridGap)
+            ) {
+                acTemp(Modifier.weight(1f))
+                odometer(Modifier.weight(1f))
+            }
         }
     }
 }
 
+// The button confirms door and frunk commands and is disabled in gear for
+// closures. A failed command shows its error right below it.
 @Composable
 private fun PinnedButton(action: ControlAction, bleManager: DashKitBleManager?) {
-    ControlActionButton(
-        action = action,
-        pinned = true,
-        enabled = bleManager != null,
-        onClick = { action.perform(bleManager) },
-        onLongClick = null
-    )
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ControlActionButton(
+            action = action,
+            pinned = true,
+            enabled = bleManager != null && action.available(),
+            onClick = { action.perform(bleManager) },
+            onLongClick = null
+        )
+        CommandErrorBanner()
+    }
 }
 
 @Composable
@@ -400,12 +444,23 @@ private fun InfoWidget(
     label: String,
     value: String,
     fillHeight: Boolean,
+    stacked: Boolean,
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null
 ) {
     BoxWithConstraints(
         modifier = modifier
-            .then(if (fillHeight) Modifier.fillMaxHeight() else Modifier.aspectRatio(1.4f))
+            .then(
+                when {
+                    fillHeight -> Modifier.fillMaxHeight()
+                    // Stacked full width, the card takes the height its content needs.
+                    stacked -> Modifier
+                    // The 1.4 shape, taller when larger text needs it. The row can't
+                    // match heights with IntrinsicSize: a BoxWithConstraints has no
+                    // intrinsic height, and asking for one crashes.
+                    else -> Modifier.minAspectRatio(1.4f)
+                }
+            )
             .background(DarkColors.Surface, RoundedCornerShape(16.dp))
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
     ) {
@@ -419,6 +474,10 @@ private fun InfoWidget(
         val valueSize = minOf(if (compact) 22f else 26f, fitSize).sp
         Column(
             modifier = Modifier
+                // Under minAspectRatio the height is unbounded, so fillMaxSize alone
+                // wraps the content and SpaceBetween has no room: the value would
+                // sit right under the icon. Take at least the tile's height.
+                .heightIn(min = minHeight)
                 .fillMaxSize()
                 .padding(padding),
             verticalArrangement = Arrangement.SpaceBetween
@@ -454,6 +513,17 @@ private fun InfoWidget(
 /** Below this the regular tile (36dp chip, 26sp value, 16dp padding) gets cramped. */
 private val CompactTileHeight = 128.dp
 
+/** At least `ratio` wide to tall; taller when the content needs more room. */
+private fun Modifier.minAspectRatio(ratio: Float): Modifier = layout { measurable, constraints ->
+    val minHeight = if (constraints.hasBoundedWidth) (constraints.maxWidth / ratio).roundToInt() else 0
+    val placeable = measurable.measure(
+        constraints.copy(
+            minHeight = minHeight.coerceIn(constraints.minHeight, constraints.maxHeight)
+        )
+    )
+    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+}
+
 @Composable
 internal fun IconChip(icon: ImageVector, tint: Color, background: Color, size: Dp = 36.dp) {
     Box(
@@ -480,19 +550,20 @@ private fun ActionButton(
     enabled: Boolean = true
 ) {
     val containerColor = if (accent) AccentColor else DarkColors.Surface
+    val contentColor = if (accent) OnAccentColor else Color.White
     Button(
         onClick = onClick,
         enabled = enabled,
         shape = RoundedCornerShape(16.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = containerColor,
-            contentColor = Color.White,
+            contentColor = contentColor,
             disabledContainerColor = containerColor.copy(alpha = 0.5f),
-            disabledContentColor = Color.White.copy(alpha = 0.5f)
+            disabledContentColor = contentColor.copy(alpha = 0.5f)
         ),
         modifier = Modifier
             .fillMaxWidth()
-            .height(56.dp)
+            .heightIn(min = 56.dp)
     ) {
         Icon(
             imageVector = icon,
@@ -508,26 +579,94 @@ private fun socText(car: CarState): String {
     val fullPack = car.fullPackEnergy
     val remaining = car.nominalEnergyRemaining
     val buffer = car.energyBuffer
-    if (fullPack <= 0f || remaining <= 0f || (fullPack - buffer) <= 0f) return "—"
-    val soc = ((remaining - buffer) / (fullPack - buffer) * 100f).roundToInt()
-    return "$soc%"
+    if (fullPack <= 0f || remaining <= 0f || (fullPack - buffer) <= 0f) return MISSING_VALUE
+    return formatPercent((remaining - buffer) / (fullPack - buffer))
 }
 
-private fun tempText(temp: Float): String {
-    if (temp == 0f) return "—"
-    return "${temp.roundToInt()}°"
+// A setpoint is never below 15 °C, so 0 means none was received.
+private fun acTempText(temp: Float, useImperial: Boolean): String {
+    if (temp == 0f) return MISSING_VALUE
+    return formatTemperature(temp, useImperial, halfDegrees = true)
 }
 
-private fun batteryTempText(car: CarState): String {
-    val tMin = car.packTMin
-    val tMax = car.packTMax
-    if (tMin == 0f && tMax == 0f) return "—"
-    val avg = (tMin + tMax) / 2f
-    return "${avg.roundToInt()}°"
-}
+private fun batteryTempText(car: CarState, useImperial: Boolean): String =
+    packTempText((car.packTMin + car.packTMax) / 2f, car.packTempAvailable, useImperial)
 
 private fun odometerText(odometer: Float, useImperial: Boolean): String {
-    if (odometer <= 0f) return "—"
+    if (odometer <= 0f) return MISSING_VALUE
     val unit = if (useImperial) "mi" else "km"
-    return "${odometer.roundToInt()} $unit"
+    return "${formatNumber(odometer, 0)} $unit"
+}
+
+// Reads a label/value block as one element, with "Unavailable" for a value
+// that wasn't received instead of a dash.
+@Composable
+internal fun Modifier.liveValueSemantics(value: String): Modifier {
+    val unavailable = stringResource(R.string.value_unavailable)
+    return semantics(mergeDescendants = true) {
+        stateDescription = if (value == MISSING_VALUE) unavailable else value
+    }
+}
+
+// Says why live values are missing and offers to connect. Also shows the
+// connection error, if there is one.
+@Composable
+internal fun ConnectionStatusNote(
+    message: String,
+    connectionStatus: ConnectionStatus,
+    onConnect: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .background(DarkColors.Surface, RoundedCornerShape(16.dp))
+            .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        when (connectionStatus) {
+            is ConnectionStatus.Connecting -> {
+                CircularProgressIndicator(
+                    color = DarkColors.TextMuted,
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = stringResource(R.string.setup_connecting),
+                    color = DarkColors.TextMuted,
+                    fontSize = 15.sp,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            else -> {
+                val error = connectionStatus as? ConnectionStatus.Error
+                Icon(
+                    imageVector = if (error != null) Icons.Rounded.Warning else Icons.Rounded.BluetoothDisabled,
+                    contentDescription = null,
+                    tint = if (error != null) DarkColors.Error else DarkColors.TextMuted,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = error?.message ?: message,
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    modifier = Modifier.weight(1f)
+                )
+                if (error?.issue == BleIssue.PERMISSION_DENIED || error?.issue == BleIssue.BLUETOOTH_OFF) {
+                    // Denied or switched-off Bluetooth needs its own fix, not another connect attempt.
+                    BluetoothIssueAction(connectionStatus, onBluetoothEnabled = onConnect)
+                } else {
+                    TextButton(onClick = onConnect, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(
+                            text = stringResource(R.string.setup_connect),
+                            color = AccentColor,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+        }
+    }
 }

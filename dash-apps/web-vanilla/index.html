@@ -12,6 +12,19 @@
 
   <title>Dashpilot</title>
   <style>
+    /* Safe areas (Dynamic Island, notch, rounded corners, home indicator).
+       viewport-fit=cover draws under them, so edge-placed elements use
+       max(old offset, inset + margin): same spacing where there is no inset. */
+    :root {
+      --sa-top: env(safe-area-inset-top, 0px);
+      --sa-right: env(safe-area-inset-right, 0px);
+      --sa-bottom: env(safe-area-inset-bottom, 0px);
+      --sa-left: env(safe-area-inset-left, 0px);
+      /* Side margins; portrait uses less (see the media query at the end). */
+      --side-left: 50px;
+      --side-right: 40px;
+    }
+
     html, body {
       margin: 0;
       padding: 0;
@@ -45,8 +58,9 @@
 
     #speedSignRow {
       position: fixed;
-      top: 70px;
-      right: 40px;
+      /* Below the status bar row, which moves down under an island. */
+      top: max(70px, calc(var(--sa-top) + 48px));
+      right: max(var(--side-right), calc(var(--sa-right) + 16px));
       display: flex;
       align-items: center;
       gap: 16px;
@@ -112,8 +126,8 @@
 
     #leftArea {
       position: fixed;
-      top: 30px;
-      left: 50px;
+      top: max(30px, calc(var(--sa-top) + 8px));
+      left: max(var(--side-left), calc(var(--sa-left) + 16px));
       display: flex;
       align-items: flex-start;
       gap: 16px;
@@ -163,16 +177,20 @@
       margin-top: 20px;
     }
 
+    /* The unit sits under the number, so it does not move as the speed
+       changes; equal-width digits keep the number itself steady. */
     #speedRow {
       display: flex;
-      align-items: baseline;
-      gap: 8px;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 2px;
     }
 
     #speedText {
       font-size: 84px;
       font-weight: 300;
       line-height: 1;
+      font-variant-numeric: tabular-nums;
     }
 
     #speedUnit {
@@ -212,7 +230,7 @@
 
     #blinkerRow {
       position: fixed;
-      top: 30px;
+      top: max(30px, calc(var(--sa-top) + 8px));
       left: 50%;
       transform: translateX(-50%);
       display: flex;
@@ -260,7 +278,7 @@
 
     #driverAlert {
       position: fixed;
-      bottom: 30px;
+      bottom: max(30px, calc(var(--sa-bottom) + 8px));
       left: 50%;
       transform: translateX(-50%);
       background: rgba(0, 0, 0, 0.72);
@@ -275,8 +293,8 @@
 
     #bottomLeft {
       position: fixed;
-      bottom: 30px;
-      left: 50px;
+      bottom: max(30px, calc(var(--sa-bottom) + 8px));
+      left: max(var(--side-left), calc(var(--sa-left) + 16px));
       display: flex;
       flex-direction: column;
       gap: 4px;
@@ -290,8 +308,8 @@
 
     #statusBar {
       position: fixed;
-      top: 30px;
-      right: 40px;
+      top: max(30px, calc(var(--sa-top) + 8px));
+      right: max(var(--side-right), calc(var(--sa-right) + 16px));
       display: flex;
       align-items: center;
       gap: 14px;
@@ -398,12 +416,44 @@
 
     #experimentalIcon {
       position: fixed;
-      bottom: 30px;
-      right: 40px;
+      bottom: max(30px, calc(var(--sa-bottom) + 8px));
+      right: max(var(--side-right), calc(var(--sa-right) + 16px));
       width: 48px;
       height: 48px;
       z-index: 2000;
       display: none;
+    }
+
+    /* Portrait is narrow: smaller side margins, and the cruise speed goes
+       under the limit sign so it cannot run into the speed on the left. */
+    @media (orientation: portrait) {
+      :root {
+        --side-left: 20px;
+        --side-right: 20px;
+      }
+
+      #speedSignRow {
+        flex-direction: column-reverse;
+        align-items: center;
+        gap: 8px;
+      }
+
+      /* The status row is too wide to share the top row with the blinkers in
+         portrait, so it goes to the bottom, across from the odometer. */
+      #statusBar {
+        top: auto;
+        bottom: max(30px, calc(var(--sa-bottom) + 8px));
+      }
+
+      #experimentalIcon {
+        bottom: calc(max(30px, calc(var(--sa-bottom) + 8px)) + 40px);
+      }
+
+      /* The speed and the limit sign start below the blinkers. */
+      #leftArea,
+      #speedSignRow {
+        top: max(70px, calc(var(--sa-top) + 48px));
+      }
     }
   </style>
 </head>

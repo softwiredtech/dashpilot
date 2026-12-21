@@ -1,6 +1,7 @@
 package com.softwiredtech.dashpilot.datasource
 
 import com.google.gson.Gson
+import com.google.gson.JsonParser
 import com.softwiredtech.dashpilot.datamodel.dash.CarState
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
@@ -17,7 +18,14 @@ class WebsocketDataSource() : IDataSource {
         onBufferOverflow = BufferOverflow.DROP_OLDEST
     )
     override val incomingMessages: Flow<CarState> =
-        _incoming.map { json -> gson.fromJson(json, CarState::class.java) }
+        _incoming.map { json ->
+            val obj = JsonParser.parseString(json).asJsonObject
+            val state = gson.fromJson(obj, CarState::class.java)
+            // A message that carries pack temperatures has real ones, 0 °C included.
+            if (!obj.has("packTempAvailable") && (obj.has("packTMin") || obj.has("packTMax"))) {
+                state.copy(packTempAvailable = true)
+            } else state
+        }
     private val client = OkHttpClient()
     private var webSocket: WebSocket? = null
 

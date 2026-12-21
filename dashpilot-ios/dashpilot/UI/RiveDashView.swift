@@ -25,6 +25,12 @@ struct RiveDashView: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var binder: RiveDashBinder?
     @State private var failed = false
+    @State private var attempt = 0
+
+    private struct LoadKey: Equatable {
+        let source: URL?
+        let attempt: Int
+    }
 
     var body: some View {
         ZStack {
@@ -35,11 +41,17 @@ struct RiveDashView: View {
                         binder.fitHeight(height)
                     }
             } else if failed {
-                Text("Could not load this Rive file")
-                    .foregroundColor(.primary)
+                DashLoadFailedView {
+                    failed = false
+                    attempt += 1
+                }
+            } else {
+                ProgressView()
+                    .controlSize(.large)
             }
         }
-        .task(id: source) {
+        // A failed load never started reading the stream, so a retry can still use it.
+        .task(id: LoadKey(source: source, attempt: attempt)) {
             guard let source, let binder = await RiveDashBinder.load(fileURL: source, gpuCanvas: gpuCanvas) else {
                 failed = true
                 return
