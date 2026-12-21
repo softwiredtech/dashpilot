@@ -44,6 +44,10 @@ struct MultiTouchSection: View {
                     haHooks: connectionVM.haHooks,
                     onRemove: { removeAction(action) }
                 )
+                if action.controlId == regenLimitCycleControlId,
+                   let reason = FirmwareFeatures.shared.support(for: .regenLimit).unavailableReason {
+                    Text(reason).foregroundColor(.dashTextMuted)
+                }
                 Spacer().frame(height: 12)
             }
 
@@ -217,7 +221,10 @@ private struct FingerActionRow: View {
                 : actionLabel(action.controlId),
             options: actionOptions,
             optionLabel: actionLabel,
-            onSelect: { action.controlId = $0 }
+            onSelect: { action.controlId = $0 },
+            unavailableReason: { id in
+                id == regenLimitCycleControlId ? FirmwareFeatures.shared.support(for: .regenLimit).unavailableReason : nil
+            }
         )
     }
 
@@ -241,13 +248,18 @@ private struct DropdownPicker<T>: View {
     let optionLabel: (T) -> String
     let onSelect: (T) -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    var unavailableReason: (T) -> LocalizedStringKey? = { _ in nil }
 
     var body: some View {
         Menu {
             ForEach(options.indices, id: \.self) { index in
-                Button(optionLabel(options[index])) {
-                    onSelect(options[index])
+                let option = options[index]
+                let reason = unavailableReason(option)
+                Button { onSelect(option) } label: {
+                    Text(optionLabel(option))
+                    if let reason { Text(reason) }
                 }
+                .disabled(reason != nil)
             }
         } label: {
             HStack(spacing: 2) {

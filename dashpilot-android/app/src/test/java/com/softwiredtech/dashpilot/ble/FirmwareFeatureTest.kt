@@ -35,4 +35,24 @@ class FirmwareFeatureTest {
     fun unparseableVersionIsSupported() {
         assertEquals(FeatureSupport.Supported, support("f3ed035-dirty"))
     }
+
+    @Test
+    fun regen_needs_the_matching_protocol_and_version_in_either_order() {
+        val feature = FirmwareFeature.REGEN_LIMIT
+        try {
+            FirmwareFeatures.installedVersion = "0.3.3"
+            assertEquals(FeatureSupport.Unknown, FirmwareFeatures.support(feature))
+            FirmwareFeatures.regenSetOpcode = 0x54
+            assertEquals(FeatureSupport.Incompatible, FirmwareFeatures.support(feature))
+            FirmwareFeatures.regenSetOpcode = 0x56
+            assertEquals(FeatureSupport.Supported, FirmwareFeatures.support(feature))
+            FirmwareFeatures.installedVersion = null
+            assertEquals(FeatureSupport.Unknown, FirmwareFeatures.support(feature))
+            FirmwareFeatures.installedVersion = "0.3.2"
+            assertEquals(FeatureSupport.NeedsUpdate("0.3.3"), FirmwareFeatures.support(feature))
+        } finally {
+            FirmwareFeatures.installedVersion = null
+            FirmwareFeatures.regenSetOpcode = null
+        }
+    }
 }

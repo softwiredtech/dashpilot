@@ -500,4 +500,5 @@
     <string name="connection_status_bluetooth_off">Bluetooth is off</string>
     <string name="dashboard_gallery_previews">Dashboard previews</string>
     <string name="dashboard_gallery_state">%1$s, %2$d of %3$d</string>
+    <string name="firmware_feature_regen_incompatible">This DashKit build does not support regen limits.</string>
 </resources>

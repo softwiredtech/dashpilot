@@ -5,6 +5,7 @@ import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothGattDescriptor
 import android.util.Log
+import com.softwiredtech.dashpilot.ble.FirmwareFeatures
 import com.softwiredtech.dashpilot.datamodel.dash.CarState
 import com.softwiredtech.dashpilot.ui.controls.ControlsState
 import com.softwiredtech.dashpilot.vehicle.CanFrameDecoder
@@ -40,7 +41,6 @@ class DashKitDataSource(
         }
     }
 
-    private var currentState = CarState()
     private var packTempSeen = false
 
     override fun connect(address: String) {
@@ -90,19 +90,17 @@ class DashKitDataSource(
         characteristic: BluetoothGattCharacteristic,
         value: ByteArray
     ) {
-        if (characteristic.uuid != CHAR_UUID) return
+        if (manager.gatt !== gatt || characteristic.uuid != CHAR_UUID) return
         parseAndEmit(value)
     }
 
     private fun parseAndEmit(payload: ByteArray) {
         if (payload.isEmpty()) return
         val packet = parseCanPacket(payload, ::onStatusFrame)
-        if (packet.count > 0) {
-            if (!packTempSeen) packTempSeen = packet.hasPackTempFrame()
-            val decoded = decoder.decodePacket(packet) ?: return
-            currentState = if (packTempSeen) decoded.copy(packTempAvailable = true) else decoded
-        }
-        _incoming.tryEmit(currentState)
+        if (packet.count == 0) return
+        if (!packTempSeen) packTempSeen = packet.hasPackTempFrame()
+        val decoded = decoder.decodePacket(packet) ?: return
+        _incoming.tryEmit(if (packTempSeen) decoded.copy(packTempAvailable = true) else decoded)
     }
 
     // The firmware is the source of truth for the regen limit. Its report
@@ -110,6 +108,7 @@ class DashKitDataSource(
     private fun onStatusFrame(address: Int, data: ByteArray) {
         if (address != DASHKIT_STATUS_REGEN_LIMIT_ID) return
         val status = parseRegenLimitStatus(data) ?: return
+        FirmwareFeatures.regenSetOpcode = status.setOpcode
         ControlsState.regenLimit = status.limit
         ControlsState.regenLimitSelectable = status.selectable
     }

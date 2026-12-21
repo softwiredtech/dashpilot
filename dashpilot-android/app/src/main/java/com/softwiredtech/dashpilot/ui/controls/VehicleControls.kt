@@ -88,15 +88,15 @@ object ControlsState {
     // the app resets it on a link drop and when the car shifts into P.
     var regenLimit by mutableStateOf(VehicleControl.REGEN_LIMIT_DEFAULT)
     // False while the car's drive system is asleep: the firmware then refuses
-    // a regen limit. True until the firmware reports something else.
-    var regenLimitSelectable by mutableStateOf(true)
+    // a regen limit. Wait for a compatible status frame.
+    var regenLimitSelectable by mutableStateOf(false)
     // True while the car is in R, N or D.
     var carInGear by mutableStateOf(false)
     // The regen limit works only while the car drives, so the app offers it
     // only in gear. The firmware flag covers a car that stopped sending data.
     // Older firmware does not have the command.
     val regenLimitAvailable: Boolean
-        get() = carInGear && regenLimitSelectable && FirmwareFeatures.supports(FirmwareFeature.REGEN_LIMIT)
+        get() = carInGear && (demoMode || (regenLimitSelectable && FirmwareFeatures.supports(FirmwareFeature.REGEN_LIMIT)))
     // True while the demo data source runs. There is no DashKit then, so the
     // regen controls change regenLimit without a BLE write.
     var demoMode by mutableStateOf(false)
@@ -418,7 +418,7 @@ val vehicleControls: List<ControlAction> = listOf(
         labelRes = { R.string.control_regen_limit_cycle },
         // The firmware reports the limit, so this state is real.
         active = { ControlsState.regenLimit <= 100 },
-        gestureValue = 14,
+        gestureValue = VehicleControl.GESTURE_REGEN_CYCLE,
         perform = { manager ->
             if (ControlsState.regenLimitAvailable) {
                 val sent = if (manager != null) VehicleControl.sendRegenLimitCycle(manager) else ControlsState.demoMode

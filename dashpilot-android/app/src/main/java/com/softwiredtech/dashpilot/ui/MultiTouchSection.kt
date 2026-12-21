@@ -47,6 +47,9 @@ import com.softwiredtech.dashpilot.R
 import com.softwiredtech.dashpilot.api.HomeAssistantWebhooks
 import com.softwiredtech.dashpilot.ui.controls.controlById
 import com.softwiredtech.dashpilot.ui.controls.vehicleControls
+import com.softwiredtech.dashpilot.ui.controls.REGEN_LIMIT_CYCLE_CONTROL_ID
+import com.softwiredtech.dashpilot.ble.FirmwareFeature
+import com.softwiredtech.dashpilot.ble.FirmwareFeatures
 import com.softwiredtech.dashpilot.ui.theme.AccentColor
 import com.softwiredtech.dashpilot.ui.theme.DarkColors
 
@@ -119,6 +122,7 @@ private fun FingerActionRow(
     onActionChange: (String) -> Unit,
     onRemove: () -> Unit
 ) {
+    val regenReason = FirmwareFeatures.support(FirmwareFeature.REGEN_LIMIT).unavailableReason()
     val actionOptions = vehicleControls.map { it.id } + haHooks.map { HomeAssistantWebhooks.controlId(it.id) }
     val fingerPicker: @Composable () -> Unit = {
         DropdownPicker(
@@ -156,6 +160,7 @@ private fun FingerActionRow(
             },
             options = actionOptions,
             optionLabel = { actionLabel(it, haHooks) },
+            optionEnabled = { it != REGEN_LIMIT_CYCLE_CONTROL_ID || regenReason == null },
             onSelect = onActionChange,
             modifier = modifier
         )
@@ -204,6 +209,10 @@ private fun FingerActionRow(
 
 @Composable
 private fun actionLabel(controlId: String, haHooks: List<HomeAssistantWebhooks.Hook>): String {
+    if (controlId == REGEN_LIMIT_CYCLE_CONTROL_ID) {
+        val reason = FirmwareFeatures.support(FirmwareFeature.REGEN_LIMIT).unavailableReason()
+        if (reason != null) return "${stringResource(R.string.control_regen_limit_cycle)} — $reason"
+    }
     val hookId = HomeAssistantWebhooks.hookIdOf(controlId)
     if (hookId != null) {
         val label = haHooks.firstOrNull { it.id == hookId }?.label
@@ -221,6 +230,7 @@ private fun <T> DropdownPicker(
     options: List<T>,
     optionLabel: @Composable (T) -> String,
     onSelect: (T) -> Unit,
+    optionEnabled: (T) -> Boolean = { true },
     modifier: Modifier = Modifier
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -260,6 +270,7 @@ private fun <T> DropdownPicker(
             options.forEach { option ->
                 DropdownMenuItem(
                     text = { Text(optionLabel(option)) },
+                    enabled = optionEnabled(option),
                     onClick = {
                         onSelect(option)
                         expanded = false

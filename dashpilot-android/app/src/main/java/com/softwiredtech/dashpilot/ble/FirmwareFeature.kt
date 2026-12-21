@@ -24,6 +24,7 @@ sealed interface FeatureSupport {
 
     /** The installed version is not known yet, e.g. right after connecting. */
     data object Unknown : FeatureSupport
+    data object Incompatible : FeatureSupport
 
     /** The firmware is older than the feature's [minimum] version. */
     data class NeedsUpdate(val minimum: String) : FeatureSupport
@@ -52,10 +53,19 @@ object FirmwareFeatures {
     /** The version the DashKit reports, or null while unknown. */
     var installedVersion by mutableStateOf<String?>(null)
 
-    fun support(feature: FirmwareFeature): FeatureSupport =
-        // The demo data source has no DashKit, so every feature works.
-        if (ControlsState.demoMode) FeatureSupport.Supported
-        else FeatureSupport.of(feature, installedVersion)
+    // Development builds can share a version while using different opcodes.
+    var regenSetOpcode by mutableStateOf<Int?>(null)
+
+    fun support(feature: FirmwareFeature): FeatureSupport {
+        if (ControlsState.demoMode) return FeatureSupport.Supported
+        val version = FeatureSupport.of(feature, installedVersion)
+        if (!version.isSupported || feature != FirmwareFeature.REGEN_LIMIT) return version
+        return when (regenSetOpcode) {
+            null -> FeatureSupport.Unknown
+            VehicleControl.CMD_REGEN_LIMIT_SET -> FeatureSupport.Supported
+            else -> FeatureSupport.Incompatible
+        }
+    }
 
     fun supports(feature: FirmwareFeature): Boolean = support(feature).isSupported
 }

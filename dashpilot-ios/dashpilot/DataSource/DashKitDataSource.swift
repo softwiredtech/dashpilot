@@ -78,8 +78,7 @@ final class DashKitDataSource: IDataSource {
     // firmware reports in the CAN stream, on a bus id that no CAN interface has.
     private static let statusBus = 0xDA
     /// data[0]: 0..100 = regen limit in percent, 0xFF = car default.
-    /// data[1]: 1 = a limit can be selected, 0 = the drive system is asleep and
-    /// DashKit refuses a selection. Firmware before 0.3.3-rc6 sends only data[0].
+    /// data[1]: selectable now. data[2]: SET opcode (absent on legacy firmware).
     private static let statusRegenLimitId: UInt32 = 0x7DA
 
     /// BMS_bmbMinMax on the vehicle bus carries the pack min/max temperatures
@@ -93,8 +92,12 @@ final class DashKitDataSource: IDataSource {
     private func handleStatusFrame(_ addr: UInt32, _ data: [UInt8]) {
         guard addr == Self.statusRegenLimitId, let value = data.first else { return }
         let limit = Int(value)
-        let selectable = data.count < 2 || data[1] != 0
-        DispatchQueue.main.async {
+        guard limit <= 100 || limit == VehicleControl.regenLimitDefault else { return }
+        let selectable = data.count >= 2 && data[1] == 1
+        let opcode = data.count >= 3 ? Int(data[2]) : 0
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.manager.connectionState == .connected else { return }
+            FirmwareFeatures.shared.regenSetOpcode = opcode
             if ControlsState.shared.regenLimitSelectable != selectable {
                 ControlsState.shared.regenLimitSelectable = selectable
             }

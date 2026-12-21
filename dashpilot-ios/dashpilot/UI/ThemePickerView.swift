@@ -190,7 +190,7 @@ struct DashboardGallery: View {
 private struct DashboardPreviewView: View {
     let dashboard: DashboardConfig
     @Environment(\.dismiss) private var dismiss
-    @State private var previewConnection = ConnectionViewModel()
+    @State private var previewConnection = ConnectionViewModel(controls: ControlsState())
 
     var body: some View {
         DashboardView(dashboardType: dashboard.type.rawValue, dashboardUrl: dashboard.url, isPreview: true)

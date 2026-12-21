@@ -45,6 +45,7 @@ object VehicleControl {
     // truth); 0 means "unbound".
     const val CMD_MULTI_FINGER_ACTION: Int = 0x40
     const val GESTURE_ACTION_NONE: Int = 0
+    const val GESTURE_REGEN_CYCLE = 14
 
     // --- Auto wiper-off automation toggle ---
     // Arms/disarms the firmware's auto wiper-off automation. 1=enable, 0=disable.
@@ -114,7 +115,7 @@ object VehicleControl {
     // reports the limit in the CAN stream (status bus 0xDA, id 0x7DA) at each
     // change and every second. It resets the limit in P, when the drive
     // inverter goes silent, and on reboot. It only acts in R/N/D.
-    const val CMD_REGEN_LIMIT_SET: Int = 0x54
+    const val CMD_REGEN_LIMIT_SET: Int = 0x56
     // Steps 0 -> 25 -> 50 -> 75 -> car default. Value ignored.
     const val CMD_REGEN_LIMIT_CYCLE: Int = 0x55
     const val REGEN_LIMIT_DEFAULT: Int = 0xFF
@@ -132,8 +133,10 @@ object VehicleControl {
     }
 
     /** Bind (or clear, with actionValue 0) an N-finger tap to a control action. */
-    fun sendFingerAction(manager: DashKitBleManager, fingers: Int, actionValue: Int): Boolean =
-        send(manager, CMD_MULTI_FINGER_ACTION, (fingers shl 8) or (actionValue and 0xFF))
+    fun sendFingerAction(manager: DashKitBleManager, fingers: Int, actionValue: Int): Boolean {
+        if (actionValue == GESTURE_REGEN_CYCLE && !FirmwareFeatures.supports(FirmwareFeature.REGEN_LIMIT)) return false
+        return send(manager, CMD_MULTI_FINGER_ACTION, (fingers shl 8) or (actionValue and 0xFF))
+    }
 
     /** Enable or disable the firmware's auto wiper-off automation. */
     fun sendWiperOff(manager: DashKitBleManager, enabled: Boolean): Boolean =
