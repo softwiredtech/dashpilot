@@ -92,6 +92,7 @@ final class FirmwareUpdateManager {
     private static let espImageMagic: UInt8 = 0xE9
     @ObservationIgnored private var uploadingLocal = false
     @ObservationIgnored private var installTask: Task<Void, Never>?
+    @ObservationIgnored private var disposed = false
 
     var otaState: OtaState { ota.state }
     var installedVersion: String? { versionReader.version }
@@ -109,7 +110,7 @@ final class FirmwareUpdateManager {
         ota = DashKitOtaUpdate(manager: manager)
         versionReader = DashKitFirmwareVersion(manager: manager)
         ota.onCompleted = { [weak self] in
-            Task { @MainActor in await self?.runCheck() }
+            Task { @MainActor in await self?.checkForUpdate() }
         }
         ota.onUploaded = { [weak self] in
             DispatchQueue.main.async {
@@ -129,20 +130,19 @@ final class FirmwareUpdateManager {
     /// installed version first (waiting briefly if it hasn't arrived yet).
     @MainActor
     func checkForUpdate() async {
-        guard !downloading, !otaActive, check != .checking else { return }
-        await runCheck()
-    }
-
-    @MainActor
-    private func runCheck() async {
+        guard !disposed, !Task.isCancelled, !otaInProgress, check != .checking else { return }
         check = .checking
-        guard let manifest = await FirmwareUpdateRepository.fetchManifest(for: DisplaySettings.carModel) else {
+        defer { if check == .checking { check = .idle } }
+        let result = await FirmwareUpdateRepository.fetchManifest(for: DisplaySettings.carModel)
+        guard !disposed, !Task.isCancelled else { return }
+        guard let manifest = result else {
             check = .error(String(localized: "Couldn't check for updates."))
             return
         }
         var current = installedVersion
         if current == nil {
             current = await versionReader.awaitVersion()
+            guard !disposed, !Task.isCancelled else { return }
         }
         guard let current else {
             print("[FwUpdateManager] installed version unknown; offering update anyway")
@@ -157,16 +157,21 @@ final class FirmwareUpdateManager {
     /// the download too.
     @MainActor
     func install(_ manifest: FirmwareManifest) {
-        installTask?.cancel()
+        guard !disposed, !downloading, otaState == .idle else { return }
+        downloading = true
         installTask = Task { await download(manifest) }
     }
 
     @MainActor
     private func download(_ manifest: FirmwareManifest) async {
-        downloading = true
-        // A cancelled download already cleared the flag, and a new one may
-        // have set it again since.
-        defer { if !Task.isCancelled { downloading = false } }
+        guard !Task.isCancelled else { return }
+        defer {
+            // A new install can own these fields after cancellation.
+            if !Task.isCancelled {
+                installTask = nil
+                downloading = false
+            }
+        }
         do {
             let bytes = try await FirmwareUpdateRepository.downloadBinary(manifest.url)
             guard !Task.isCancelled else { return }
@@ -205,7 +210,10 @@ final class FirmwareUpdateManager {
     }
 
     func dispose() {
+        disposed = true
         installTask?.cancel()
+        installTask = nil
+        downloading = false
         ota.cancel()
         versionReader.dispose()
     }

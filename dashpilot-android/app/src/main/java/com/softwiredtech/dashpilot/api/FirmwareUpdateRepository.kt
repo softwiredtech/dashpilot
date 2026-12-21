@@ -3,12 +3,29 @@ package com.softwiredtech.dashpilot.api
 import android.util.Log
 import com.google.gson.Gson
 import com.softwiredtech.dashpilot.datamodel.dash.CarModel
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resumeWithException
+
+// Keep cancellation active until the response body is complete, not just until the headers arrive.
+internal suspend fun <T> Call.readResponse(read: (Response) -> T): T = suspendCancellableCoroutine { result ->
+    result.invokeOnCancellation { cancel() }
+    enqueue(object : Callback {
+        override fun onFailure(call: Call, e: IOException) = result.resumeWithException(e)
+
+        override fun onResponse(call: Call, response: Response) {
+            result.resumeWith(runCatching { response.use(read) })
+        }
+    })
+}
 
 /**
  * A single firmware release as described by the update manifest hosted on the
@@ -60,17 +77,19 @@ object FirmwareUpdateRepository {
     private val gson = Gson()
 
     /** Download and parse [model]'s update manifest. Returns null on any failure. */
-    suspend fun fetchManifest(model: CarModel): FirmwareManifest? = withContext(Dispatchers.IO) {
-        try {
+    suspend fun fetchManifest(model: CarModel): FirmwareManifest? {
+        return try {
             val request = Request.Builder().url(manifestUrl(model)).get().build()
-            client.newCall(request).execute().use { response ->
+            client.newCall(request).readResponse { response ->
                 if (!response.isSuccessful) {
                     Log.e(TAG, "Manifest fetch failed: HTTP ${response.code}")
-                    return@withContext null
+                    return@readResponse null
                 }
-                val body = response.body?.string() ?: return@withContext null
+                val body = response.body?.string() ?: return@readResponse null
                 gson.fromJson(body, FirmwareManifest::class.java)
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "Manifest fetch error: ${e.message}")
             null
@@ -85,9 +104,10 @@ object FirmwareUpdateRepository {
     suspend fun downloadBinary(
         url: String,
         onProgress: (Float) -> Unit = {}
-    ): ByteArray = withContext(Dispatchers.IO) {
+    ): ByteArray {
         val request = Request.Builder().url(url).get().build()
-        client.newCall(request).execute().use { response ->
+        val call = client.newCall(request)
+        return call.readResponse { response ->
             if (!response.isSuccessful) {
                 throw IllegalStateException("Download failed: HTTP ${response.code}")
             }
@@ -99,6 +119,7 @@ object FirmwareUpdateRepository {
             var read: Int
             var downloaded = 0L
             while (source.read(buffer).also { read = it } != -1) {
+                if (call.isCanceled()) throw CancellationException()
                 out.write(buffer, 0, read)
                 downloaded += read
                 if (total > 0) onProgress(downloaded.toFloat() / total.toFloat())

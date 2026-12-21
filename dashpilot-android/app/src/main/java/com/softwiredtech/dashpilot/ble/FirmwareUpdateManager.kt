@@ -13,8 +13,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import java.security.MessageDigest
 import com.softwiredtech.dashpilot.R
@@ -113,17 +117,21 @@ class FirmwareUpdateManager(
      * [cancel] stops the download too.
      */
     fun install(manifest: FirmwareManifest) {
-        installJob?.cancel()
+        if (!scope.isActive || installJob != null || otaState.value != OtaState.Idle) return
+        _downloadProgress.value = 0f
         installJob = scope.launch { download(manifest) }
     }
 
     private suspend fun download(manifest: FirmwareManifest) {
+        val job = currentCoroutineContext().job
         try {
-            _downloadProgress.value = 0f
-            val bytes = FirmwareUpdateRepository.downloadBinary(manifest.url) { p ->
-                _downloadProgress.value = p
+            val bytes = FirmwareUpdateRepository.downloadBinary(manifest.url) { progress ->
+                // OkHttp can deliver a final callback after the next download starts.
+                scope.launch {
+                    if (installJob === job && job.isActive) _downloadProgress.value = progress
+                }
             }
-            _downloadProgress.value = null
+            job.ensureActive()
 
             val expected = manifest.sha256?.trim()?.lowercase()
             if (!expected.isNullOrEmpty()) {
@@ -140,9 +148,14 @@ class FirmwareUpdateManager(
             // Cancel Update stops the download on purpose: nothing to report.
             throw e
         } catch (e: Exception) {
+            job.ensureActive()
             Log.e(TAG, "Download failed", e)
-            _downloadProgress.value = null
             _check.value = Check.Error(manager.context.getString(R.string.fw_error_download_failed))
+        } finally {
+            if (installJob === job) {
+                installJob = null
+                _downloadProgress.value = null
+            }
         }
     }
 
