@@ -32,11 +32,23 @@ class CanPacketStatusTest {
 
     @Test
     fun regen_limit_status_tells_if_a_limit_can_be_selected() {
-        assertEquals(RegenLimitStatus(0xFF, false), parseRegenLimitStatus(byteArrayOf(-1, 0)))
-        assertEquals(RegenLimitStatus(0, true), parseRegenLimitStatus(byteArrayOf(0, 1)))
-        // Older firmware sends only the limit. The selection stays enabled.
-        assertEquals(RegenLimitStatus(25, true), parseRegenLimitStatus(byteArrayOf(25)))
+        assertEquals(RegenLimitStatus(0xFF, false, 0x56), parseRegenLimitStatus(byteArrayOf(-1, 0, 0x56)))
+        assertEquals(RegenLimitStatus(30, true, 0x56), parseRegenLimitStatus(byteArrayOf(30, 1, 0x56)))
+        assertEquals(RegenLimitStatus(25, false, 0), parseRegenLimitStatus(byteArrayOf(25)))
+        assertEquals(RegenLimitStatus(0, true, 0), parseRegenLimitStatus(byteArrayOf(0, 1)))
+        assertEquals(null, parseRegenLimitStatus(byteArrayOf(101, 1, 0x56)))
         assertEquals(null, parseRegenLimitStatus(byteArrayOf()))
+    }
+
+    @Test
+    fun status_only_packet_has_no_car_frames() {
+        val packet = ByteBuffer.allocate(14).order(ByteOrder.LITTLE_ENDIAN)
+            .put(1).putInt(0).put(DASHKIT_STATUS_BUS.toByte()).putInt(DASHKIT_STATUS_REGEN_LIMIT_ID)
+            .put(3).put(30).put(1).put(0x56)
+        var status: RegenLimitStatus? = null
+        val parsed = parseCanPacket(packet.array()) { _, bytes -> status = parseRegenLimitStatus(bytes) }
+        assertEquals(0, parsed.count)
+        assertEquals(RegenLimitStatus(30, true, VehicleControl.CMD_REGEN_LIMIT_SET), status)
     }
 
     @Test

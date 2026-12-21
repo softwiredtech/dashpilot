@@ -2906,6 +2906,12 @@
         }
       }
     },
+    "This DashKit build does not support regen limits." : {
+      "localizations" : {
+        "de" : { "stringUnit" : { "state" : "translated", "value" : "Diese DashKit-Version unterstützt keine Rekuperationsbegrenzung." } },
+        "hu" : { "stringUnit" : { "state" : "translated", "value" : "Ez a DashKit-verzió nem támogatja a visszatáplálás korlátozását." } }
+      }
+    },
     "Regen limit" : {
 
     },

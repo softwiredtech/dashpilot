@@ -311,7 +311,7 @@ struct RegenLimitRow: View {
 
     private var selection: Binding<Int> {
         Binding(
-            get: { regenLimitOptions.firstIndex(of: ControlsState.shared.regenLimit) ?? regenLimitOptions.count - 1 },
+            get: { regenLimitOptions.firstIndex(of: ControlsState.shared.regenLimit) ?? -1 },
             set: { connectionVM.setRegenLimit(regenLimitOptions[$0]) }
         )
     }
@@ -335,6 +335,10 @@ struct RegenLimitRow: View {
                 .disabled(!available)
                 .opacity(available ? 1 : 0.4)
                 .padding(.top, 12)
+            let limit = ControlsState.shared.regenLimit
+            if (1...100).contains(limit) && !regenLimitOptions.contains(limit) {
+                Text("Regen Limit: \(VehicleControl.regenLimitText(limit))")
+            }
             if case .needsUpdate = firmware {
                 // A direct link, not a description of where the setting is.
                 NavigationLink(value: AppRoute.dashKitSettings) {

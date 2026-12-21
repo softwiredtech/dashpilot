@@ -355,10 +355,13 @@ internal fun RegenLimitRow(
                         else -> stringResource(R.string.automations_regen_limit_default)
                     }
                 },
-                selected = REGEN_LIMIT_OPTIONS.indexOf(value).takeIf { it >= 0 } ?: REGEN_LIMIT_OPTIONS.lastIndex,
+                selected = REGEN_LIMIT_OPTIONS.indexOf(value),
                 onSelect = { onChange(REGEN_LIMIT_OPTIONS[it]) },
                 enabled = available
             )
+            if (value in 1..100 && value !in REGEN_LIMIT_OPTIONS) {
+                Text(stringResource(R.string.control_regen_limit_value, percent.format(value / 100.0)), color = Color.White)
+            }
             if (firmware is FeatureSupport.NeedsUpdate) {
                 // A direct link, not a description of where the setting is.
                 Box(
@@ -386,6 +389,7 @@ internal fun RegenLimitRow(
 @Composable
 internal fun FeatureSupport.unavailableReason(): String? = when (this) {
     FeatureSupport.Supported -> null
+    FeatureSupport.Incompatible -> stringResource(R.string.firmware_feature_regen_incompatible)
     FeatureSupport.Unknown -> stringResource(R.string.firmware_feature_reading_version)
     is FeatureSupport.NeedsUpdate -> stringResource(R.string.firmware_feature_needs_update, minimum)
 }

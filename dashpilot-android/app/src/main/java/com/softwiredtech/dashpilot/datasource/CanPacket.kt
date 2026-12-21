@@ -4,18 +4,15 @@ package com.softwiredtech.dashpilot.datasource
 // reports in the CAN stream, on a bus id that no CAN interface has.
 internal const val DASHKIT_STATUS_BUS = 0xDA
 // data[0]: 0..100 = regen limit in percent, 0xFF = car default.
-// data[1]: 1 = a limit can be selected, 0 = the drive system is asleep and
-// DashKit refuses a selection. Firmware before 0.3.3-rc6 sends only data[0].
+// data[1]: selectable now. data[2]: SET opcode; legacy reports cannot authorize a write.
 internal const val DASHKIT_STATUS_REGEN_LIMIT_ID = 0x7DA
 
-internal data class RegenLimitStatus(val limit: Int, val selectable: Boolean)
+internal data class RegenLimitStatus(val limit: Int, val selectable: Boolean, val setOpcode: Int)
 
 internal fun parseRegenLimitStatus(data: ByteArray): RegenLimitStatus? {
-    if (data.isEmpty()) return null
-    return RegenLimitStatus(
-        limit = data[0].toInt() and 0xFF,
-        selectable = data.size < 2 || data[1].toInt() != 0,
-    )
+    val limit = data.firstOrNull()?.toInt()?.and(0xFF) ?: return null
+    if (limit > 100 && limit != 0xFF) return null
+    return RegenLimitStatus(limit, data.getOrNull(1)?.toInt() == 1, data.getOrNull(2)?.toInt() ?: 0)
 }
 
 // One BLE packet's frames, in the arrays the native decoder takes: frame i is

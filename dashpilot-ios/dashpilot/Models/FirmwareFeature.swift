@@ -22,6 +22,7 @@ enum FeatureSupport: Equatable {
     case supported
     /// The installed version is not known yet, e.g. right after connecting.
     case unknown
+    case incompatible
     /// The firmware is older than the feature's `minimum` version.
     case needsUpdate(minimum: String)
 
@@ -34,6 +35,8 @@ enum FeatureSupport: Equatable {
             return nil
         case .unknown:
             return "Checking DashKit firmware…"
+        case .incompatible:
+            return "This DashKit build does not support regen limits."
         case .needsUpdate(let minimum):
             return "Requires DashKit firmware \(minimum) or later."
         }
@@ -59,13 +62,17 @@ final class FirmwareFeatures {
 
     /// The version the DashKit reports, or nil while unknown.
     var installedVersion: String?
+    var regenSetOpcode: Int?
 
     private init() {}
 
     func support(for feature: FirmwareFeature) -> FeatureSupport {
         // The demo data source has no DashKit, so every feature works.
         if ControlsState.shared.demoMode { return .supported }
-        return .of(feature, installed: installedVersion)
+        let version = FeatureSupport.of(feature, installed: installedVersion)
+        guard version.isSupported, feature == .regenLimit else { return version }
+        guard let regenSetOpcode else { return .unknown }
+        return regenSetOpcode == VehicleControl.cmdRegenLimitSet ? .supported : .incompatible
     }
 
     func supports(_ feature: FirmwareFeature) -> Bool {

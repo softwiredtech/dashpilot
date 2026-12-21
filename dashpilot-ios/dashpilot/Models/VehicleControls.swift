@@ -21,21 +21,21 @@ final class ControlsState {
     /// resets it on a link drop and when the car shifts into P.
     var regenLimit = VehicleControl.regenLimitDefault
     /// False while the car's drive system is asleep: the firmware then refuses
-    /// a regen limit. True until the firmware reports something else.
-    var regenLimitSelectable = true
+    /// a regen limit. Wait for a compatible status frame.
+    var regenLimitSelectable = false
     /// True while the car is in R, N or D.
     var carInGear = false
     /// The regen limit works only while the car drives, so the app offers it
     /// only in gear. The firmware flag covers a car that stopped sending data.
     /// Older firmware does not have the command.
     var regenLimitAvailable: Bool {
-        carInGear && regenLimitSelectable && FirmwareFeatures.shared.supports(.regenLimit)
+        carInGear && (demoMode || (regenLimitSelectable && FirmwareFeatures.shared.supports(.regenLimit)))
     }
     /// True while the demo data source runs. There is no DashKit then, so the
     /// regen controls change `regenLimit` without a BLE write.
     var demoMode = false
 
-    private init() {}
+    init() {}
 }
 
 /// Categories change presentation only; command IDs and gesture codes stay stable.
@@ -281,7 +281,7 @@ let vehicleControls: [ControlAction] = [
         label: { String(localized: "Regen Limit (Cycle)") },
         // The firmware reports the limit, so this state is real.
         active: { ControlsState.shared.regenLimit <= 100 },
-        gestureValue: 14,
+        gestureValue: VehicleControl.gestureRegenCycle,
         perform: { manager in
             let state = ControlsState.shared
             guard state.regenLimitAvailable else { return }
