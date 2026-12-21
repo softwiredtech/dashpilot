@@ -443,6 +443,15 @@ class ConnectionViewModel : ViewModel() {
         }
     }
 
+    fun completeOnboarding(context: Context) {
+        setOnboardingCompleted(context, true)
+        // A new Activity reads this target again from the same ViewModel.
+        val target = _startupTarget.value
+        if (target.route == StartupRoute.ONBOARDING_DASHKIT) {
+            _startupTarget.value = target.copy(route = StartupRoute.DEFAULT)
+        }
+    }
+
     @SuppressLint("MissingPermission")
     private fun hasBondedDashKit(context: Context): Boolean = try {
         (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)
