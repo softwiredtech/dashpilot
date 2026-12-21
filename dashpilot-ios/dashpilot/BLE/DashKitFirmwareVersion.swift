@@ -8,7 +8,10 @@ import Observation
 @Observable
 final class DashKitFirmwareVersion: DashKitGattListener {
 
-    private(set) var version: String?
+    private(set) var version: String? {
+        // Publish for feature checks while this reader belongs to the session.
+        didSet { if registered { FirmwareFeatures.shared.installedVersion = version } }
+    }
 
     private let manager: DashKitBleManager
     private var registered = false
@@ -69,5 +72,6 @@ final class DashKitFirmwareVersion: DashKitGattListener {
     func dispose() {
         manager.removeGattListener(self)
         registered = false
+        FirmwareFeatures.shared.installedVersion = nil
     }
 }

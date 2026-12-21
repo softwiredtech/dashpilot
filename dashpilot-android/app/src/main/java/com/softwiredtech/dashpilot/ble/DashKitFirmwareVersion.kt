@@ -83,6 +83,7 @@ class DashKitFirmwareVersion(
     override fun onDisconnected() {
         handler.removeCallbacksAndMessages(null)
         _version.value = null
+        FirmwareFeatures.installedVersion = null
     }
 
     override fun onCharacteristicRead(
@@ -99,6 +100,8 @@ class DashKitFirmwareVersion(
         val v = value.toString(Charsets.UTF_8).trim().trimEnd('\u0000')
         Log.d(TAG, "Firmware version: $v")
         _version.value = v
+        // Publish for feature checks while this reader belongs to the session.
+        if (registered) FirmwareFeatures.installedVersion = v
     }
 
     /** Suspend until a version is available or [timeoutMs] elapses. */
@@ -111,5 +114,6 @@ class DashKitFirmwareVersion(
         handler.removeCallbacksAndMessages(null)
         manager.removeGattListener(this)
         registered = false
+        FirmwareFeatures.installedVersion = null
     }
 }

@@ -115,6 +115,9 @@ struct dashpilotApp: App {
                     startDriveIfNeeded(gear: gear)
                 }
             }
+            .onChange(of: connectionVM.connectionStatus == .connected && FirmwareFeatures.shared.supports(.regenLimit)) { _, ready in
+                if ready { connectionVM.syncRegenBindings() }
+            }
             .onChange(of: autoStartDrive) { _, _ in
                 startDriveIfNeeded(gear: connectionVM.latestDashState?.carState.gear)
             }
@@ -200,6 +203,8 @@ struct dashpilotApp: App {
                 .onDisappear { dashboardVisible = false }
         case .settings:
             SettingsView()
+        case .dashKitSettings:
+            SettingsView(initialTab: 1)
         case .themePicker:
             ThemePickerView()
         case .battery:

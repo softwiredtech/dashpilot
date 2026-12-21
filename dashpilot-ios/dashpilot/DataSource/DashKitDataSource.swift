@@ -72,6 +72,33 @@ final class DashKitDataSource: IDataSource {
         decoderLock.unlock()
     }
 
+    // DashKit status frames (can_manager.h in the firmware): state the
+    // firmware reports in the CAN stream, on a bus id that no CAN interface has.
+    private static let statusBus = 0xDA
+    /// data[0]: 0..100 = regen limit in percent, 0xFF = car default.
+    /// data[1]: selectable now. data[2]: SET opcode (absent on legacy firmware).
+    private static let statusRegenLimitId: UInt32 = 0x7DA
+
+    /// The firmware is the source of truth for the regen limit. Its report
+    /// also covers changes from a multi-finger tap on the car screen.
+    private func handleStatusFrame(_ addr: UInt32, _ data: [UInt8]) {
+        guard addr == Self.statusRegenLimitId, let value = data.first else { return }
+        let limit = Int(value)
+        guard limit <= 100 || limit == VehicleControl.regenLimitDefault else { return }
+        let selectable = data.count >= 2 && data[1] == 1
+        let opcode = data.count >= 3 ? Int(data[2]) : 0
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.manager.connectionState == .connected else { return }
+            FirmwareFeatures.shared.regenSetOpcode = opcode
+            if ControlsState.shared.regenLimitSelectable != selectable {
+                ControlsState.shared.regenLimitSelectable = selectable
+            }
+            if ControlsState.shared.regenLimit != limit {
+                ControlsState.shared.regenLimit = limit
+            }
+        }
+    }
+
     // Wire format from firmware (build_ble_packet):
     //   [count : 1]
     //   per frame:
@@ -106,6 +133,11 @@ final class DashKitDataSource: IDataSource {
             let len = Int(bytes[offset])
             offset += 1
             guard offset + len <= bytes.count else { break }
+            if bus == Self.statusBus {
+                handleStatusFrame(addr, Array(bytes[offset..<(offset + len)]))
+                offset += len
+                continue
+            }
             bytes[offset..<(offset + len)].withUnsafeBufferPointer { buf in
                 bridge_add_can_frame(decoder, Int32(bus), addr, buf.baseAddress, Int32(len))
             }

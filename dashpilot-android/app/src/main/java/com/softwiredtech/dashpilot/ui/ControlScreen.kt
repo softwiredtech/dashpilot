@@ -1,5 +1,12 @@
 package com.softwiredtech.dashpilot.ui
 
+import com.softwiredtech.dashpilot.ui.controls.REGEN_LIMIT_CYCLE_CONTROL_ID
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.background
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -65,6 +72,10 @@ fun ControlScreen(
     onAddHaHook: (label: String, url: String) -> Boolean,
     onUpdateHaHook: (hookId: String, label: String, url: String) -> Boolean,
     onDeleteHaHook: (hookId: String) -> Unit,
+    regenLimit: Int,
+    onRegenLimitChange: (Int) -> Unit,
+    dashKitConnected: Boolean,
+    onUpdateFirmware: () -> Unit,
     onBack: () -> Unit,
     isRoot: Boolean = false
 ) {
@@ -108,6 +119,10 @@ fun ControlScreen(
                     enabled = enabled,
                     pinnedControlId = pinnedControlId,
                     onTogglePin = onTogglePin,
+                    regenLimit = regenLimit,
+                    onRegenLimitChange = onRegenLimitChange,
+                    dashKitConnected = dashKitConnected,
+                    onUpdateFirmware = onUpdateFirmware,
                     expandedCategories = expandedCategories,
                     onToggleCategory = { id ->
                         expandedCategories = if (id in expandedCategories) expandedCategories - id
@@ -141,6 +156,10 @@ private fun ControlsTab(
     enabled: Boolean,
     pinnedControlId: String?,
     onTogglePin: (String) -> Unit,
+    regenLimit: Int,
+    onRegenLimitChange: (Int) -> Unit,
+    dashKitConnected: Boolean,
+    onUpdateFirmware: () -> Unit,
     expandedCategories: List<String>,
     onToggleCategory: (String) -> Unit,
     homeAssistant: @Composable () -> Unit
@@ -159,7 +178,7 @@ private fun ControlsTab(
 
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             ControlCategory.entries.forEach { category ->
-                val actions = vehicleControls.filter { it.category == category }
+                val actions = vehicleControls.filter { it.category == category && it.showInControls }
                 val expanded = category.name in expandedCategories
                 val rotation by animateFloatAsState(if (expanded) 180f else 0f, label = "categoryChevron")
                 val expansionState = stringResource(if (expanded) R.string.commands_category_expanded else R.string.commands_category_collapsed)
@@ -177,13 +196,51 @@ private fun ControlsTab(
                         Icon(category.icon, contentDescription = null, tint = AccentColor, modifier = Modifier.size(24.dp))
                         Text(stringResource(category.titleRes), color = Color.White, fontSize = 16.sp,
                             fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                        Text(actions.size.toString(), color = DarkColors.TextMuted, fontSize = 13.sp)
+                        // The regen limit row also counts as an item in Driving.
+                        val itemCount = actions.size + if (category == ControlCategory.DRIVING) 1 else 0
+                        Text(itemCount.toString(), color = DarkColors.TextMuted, fontSize = 13.sp)
                         Icon(Icons.Rounded.ExpandMore, contentDescription = null, tint = DarkColors.TextMuted,
                             modifier = Modifier.size(24.dp).rotate(rotation))
                     }
                     AnimatedVisibility(visible = expanded) {
                         Column(modifier = Modifier.padding(start = 12.dp, top = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (category == ControlCategory.DRIVING) {
+                                // Long press pins the cycle control, which shows the
+                                // current limit on the Drive screen. Presses on a
+                                // segment stay with the segment.
+                                val regenPinned = pinnedControlId == REGEN_LIMIT_CYCLE_CONTROL_ID
+                                val pinLabel = stringResource(
+                                    if (regenPinned) R.string.control_unpin_from_drive else R.string.control_pin_to_drive
+                                )
+                                // The tiles get this haptic from combinedClickable.
+                                val haptics = LocalHapticFeedback.current
+                                Box(
+                                    modifier = Modifier
+                                        .pointerInput(Unit) {
+                                            detectTapGestures(onLongPress = {
+                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                onTogglePin(REGEN_LIMIT_CYCLE_CONTROL_ID)
+                                            })
+                                        }
+                                        .semantics {
+                                            onLongClick(label = pinLabel) { onTogglePin(REGEN_LIMIT_CYCLE_CONTROL_ID); true }
+                                        }
+                                ) {
+                                    RegenLimitRow(regenLimit, onRegenLimitChange, dashKitConnected, onUpdateFirmware)
+                                    if (regenPinned) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.PushPin,
+                                            contentDescription = stringResource(R.string.control_pinned_cd),
+                                            tint = Color.White,
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(top = 8.dp, end = 10.dp)
+                                                .size(16.dp)
+                                        )
+                                    }
+                                }
+                            }
                             actions.forEach { action ->
                                 ControlActionButton(
                                     action = action,

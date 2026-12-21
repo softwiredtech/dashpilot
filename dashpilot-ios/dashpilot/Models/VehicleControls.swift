@@ -15,13 +15,32 @@ final class ControlsState {
     var mirrorsFolded = false
     /// Cosmetic only: whether our rear-fan override is active.
     var rearFanOn = false
+    /// The regen limit that the firmware applies. The firmware reports it in
+    /// the CAN stream (status id 0x7DA), and that report wins. Until it comes,
+    /// the percentage row and the cycle control set it at once, and the app
+    /// resets it on a link drop and when the car shifts into P.
+    var regenLimit = VehicleControl.regenLimitDefault
+    /// False while the car's drive system is asleep: the firmware then refuses
+    /// a regen limit. Wait for a compatible status frame.
+    var regenLimitSelectable = false
+    /// True while the car is in R, N or D.
+    var carInGear = false
+    /// The regen limit works only while the car drives, so the app offers it
+    /// only in gear. The firmware flag covers a car that stopped sending data.
+    /// Older firmware does not have the command.
+    var regenLimitAvailable: Bool {
+        carInGear && (demoMode || (regenLimitSelectable && FirmwareFeatures.shared.supports(.regenLimit)))
+    }
+    /// True while the demo data source runs. There is no DashKit then, so the
+    /// regen controls change `regenLimit` without a BLE write.
+    var demoMode = false
 
-    private init() {}
+    init() {}
 }
 
 /// Categories change presentation only; command IDs and gesture codes stay stable.
 enum ControlCategory: String, CaseIterable, Identifiable {
-    case doors, storage, mirrors, climate, batteryCharging
+    case doors, storage, mirrors, climate, driving, batteryCharging
 
     var id: String { rawValue }
     var title: LocalizedStringKey {
@@ -30,6 +49,7 @@ enum ControlCategory: String, CaseIterable, Identifiable {
         case .storage: return "Storage"
         case .mirrors: return "Mirrors"
         case .climate: return "Climate"
+        case .driving: return "Driving"
         case .batteryCharging: return "Battery & charging"
         }
     }
@@ -39,6 +59,7 @@ enum ControlCategory: String, CaseIterable, Identifiable {
         case .storage: return "tray.fill"
         case .mirrors: return "arrow.left.arrow.right"
         case .climate: return "wind"
+        case .driving: return "gauge.with.needle"
         case .batteryCharging: return "bolt.car.fill"
         }
     }
@@ -61,6 +82,29 @@ struct ControlAction: Identifiable {
     /// Sends the command over BLE. Nil manager (e.g. testing without a
     /// DashKit) simulates: toggle state still flips, momentary actions no-op.
     let perform: (DashKitBleManager?) -> Void
+    /// False keeps the control out of the Controls list. It stays available
+    /// for multi-finger taps.
+    var showInControls = true
+    /// Button text when it differs from `label` (which the multi-finger menu
+    /// uses), e.g. to show a live value.
+    var displayLabel: (() -> String)? = nil
+    /// False disables the button where it is pinned, e.g. outside of gear.
+    var available: () -> Bool = { true }
+}
+
+/// The id of the regen limit cycle control. Pinning it puts the current limit
+/// on the Drive screen.
+let regenLimitCycleControlId = "regen_limit_cycle"
+
+extension VehicleControl {
+    /// "Off", a locale-formatted percentage, or "Default".
+    static func regenLimitText(_ value: Int) -> String {
+        switch value {
+        case 0: return String(localized: "Off")
+        case 1...100: return value.formatted(.percent)
+        default: return String(localized: "Default")
+        }
+    }
 }
 
 /// Shared registry of vehicle controls used by both Controls and Home screens.
@@ -227,6 +271,31 @@ let vehicleControls: [ControlAction] = [
             VehicleControl.sendDoorUnlatch(manager, door: VehicleControl.doorRearRight)
         }
     ),
+    // Multi-finger tap only: the Controls list has the percentage row instead.
+    // Steps the limit and moves ControlsState.regenLimit with the same rule, so
+    // the percentage row shows the new step.
+    ControlAction(
+        id: regenLimitCycleControlId,
+        category: .driving,
+        icon: "bolt.badge.automatic",
+        label: { String(localized: "Regen Limit (Cycle)") },
+        // The firmware reports the limit, so this state is real.
+        active: { ControlsState.shared.regenLimit <= 100 },
+        gestureValue: VehicleControl.gestureRegenCycle,
+        perform: { manager in
+            let state = ControlsState.shared
+            guard state.regenLimitAvailable else { return }
+            let sent = manager.map { VehicleControl.sendRegenLimitCycle($0) } ?? state.demoMode
+            if sent {
+                state.regenLimit = VehicleControl.nextRegenLimit(after: state.regenLimit)
+            }
+        },
+        showInControls: false,
+        displayLabel: {
+            String(localized: "Regen Limit: \(VehicleControl.regenLimitText(ControlsState.shared.regenLimit))")
+        },
+        available: { ControlsState.shared.regenLimitAvailable }
+    ),
     // Glovebox is an electronic latch release: open only (closed by hand).
     ControlAction(
         id: "glovebox",
@@ -272,37 +341,30 @@ struct ControlActionButton: View {
     }
 
     var body: some View {
-        ZStack {
-            HStack(spacing: 12) {
-                IconChip(
-                    systemName: action.icon,
-                    background: Color.white.opacity(action.active() ? 0.18 : 0.08)
-                )
-                Text(action.label())
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(.white)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 16)
-
+        let active = action.active()
+        HStack(spacing: 12) {
+            IconChip(
+                systemName: action.icon,
+                background: Color.white.opacity(active ? 0.18 : 0.08)
+            )
+            Text(action.displayLabel?() ?? action.label())
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundColor(.white)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
             if pinned {
-                VStack {
-                    HStack {
-                        Spacer()
-                        Image(systemName: "pin.fill")
-                            .font(.system(size: 12))
-                            .foregroundColor(.white)
-                            .padding(.top, 6)
-                            .padding(.trailing, 8)
-                    }
-                    Spacer()
-                }
+                Image(systemName: "pin")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(active ? Color.dashBackground.opacity(0.75) : .dashTextMuted)
+                    .frame(width: 16)
+                    .accessibilityLabel("Pinned")
+                    .allowsHitTesting(false)
             }
         }
+        .padding(.horizontal, 16)
         .frame(maxWidth: .infinity)
         .frame(height: DashMetrics.buttonHeight)
-        .background(action.active() ? Color.dashAccent : Color.dashSurface)
+        .background(active ? Color.dashAccent : Color.dashSurface)
         .clipShape(RoundedRectangle(cornerRadius: DashMetrics.corner))
         .opacity(enabled ? 1.0 : 0.5)
         .contentShape(RoundedRectangle(cornerRadius: DashMetrics.corner))

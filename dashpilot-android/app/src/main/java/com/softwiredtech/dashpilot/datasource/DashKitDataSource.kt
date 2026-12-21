@@ -5,7 +5,9 @@ import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothGattDescriptor
 import android.util.Log
+import com.softwiredtech.dashpilot.ble.FirmwareFeatures
 import com.softwiredtech.dashpilot.datamodel.dash.CarState
+import com.softwiredtech.dashpilot.ui.controls.ControlsState
 import com.softwiredtech.dashpilot.vehicle.CanFrameDecoder
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -38,8 +40,6 @@ class DashKitDataSource(
             delay(40)
         }
     }
-
-    private var currentState = CarState()
 
     override fun connect(address: String) {
         manager.addGattListener(this)
@@ -88,16 +88,24 @@ class DashKitDataSource(
         characteristic: BluetoothGattCharacteristic,
         value: ByteArray
     ) {
-        if (characteristic.uuid != CHAR_UUID) return
+        if (manager.gatt !== gatt || characteristic.uuid != CHAR_UUID) return
         parseAndEmit(value)
     }
 
     private fun parseAndEmit(payload: ByteArray) {
         if (payload.isEmpty()) return
-        val packet = parseCanPacket(payload)
-        if (packet.count > 0) {
-            currentState = decoder.decodePacket(packet) ?: return
-        }
-        _incoming.tryEmit(currentState)
+        val packet = parseCanPacket(payload, ::onStatusFrame)
+        if (packet.count == 0) return
+        _incoming.tryEmit(decoder.decodePacket(packet) ?: return)
+    }
+
+    // The firmware is the source of truth for the regen limit. Its report
+    // also covers changes from a multi-finger tap on the car screen.
+    private fun onStatusFrame(address: Int, data: ByteArray) {
+        if (address != DASHKIT_STATUS_REGEN_LIMIT_ID) return
+        val status = parseRegenLimitStatus(data) ?: return
+        FirmwareFeatures.regenSetOpcode = status.setOpcode
+        ControlsState.regenLimit = status.limit
+        ControlsState.regenLimitSelectable = status.selectable
     }
 }

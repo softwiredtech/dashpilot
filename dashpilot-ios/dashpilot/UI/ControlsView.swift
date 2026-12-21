@@ -78,12 +78,40 @@ struct ControlsView: View {
         }
     }
 
+    /// The regen row pins the cycle control, which shows the current limit on
+    /// the Drive screen. A long press anywhere on the row pins or unpins it,
+    /// and wins over the segment under the finger, so that one isn't selected.
+    private var regenLimitRow: some View {
+        let pinned = pinnedControlId == regenLimitCycleControlId
+        return RegenLimitRow()
+            .overlay(alignment: .topTrailing) {
+                if pinned {
+                    Image(systemName: "pin.fill")
+                        .font(.system(size: 12))
+                        .foregroundColor(.white)
+                        .padding(.top, 8)
+                        .padding(.trailing, 10)
+                        .accessibilityLabel("Pinned")
+                }
+            }
+            .highPriorityGesture(
+                LongPressGesture().onEnded { _ in togglePin(regenLimitCycleControlId) }
+            )
+            .accessibilityAction(named: pinned ? "Unpin from Drive" : "Pin to Drive") {
+                togglePin(regenLimitCycleControlId)
+            }
+    }
+
     private func togglePin(_ id: String) {
         pinnedControlId = (pinnedControlId == id) ? "" : id
+        // Pinning has no other confirmation.
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
     }
 
     private func categorySection(_ category: ControlCategory) -> some View {
-        let controls = vehicleControls.filter { $0.category == category }
+        let controls = vehicleControls.filter { $0.category == category && $0.showInControls }
+        // The regen limit row also counts as an item in Driving.
+        let itemCount = controls.count + (category == .driving ? 1 : 0)
         return DisclosureGroup(isExpanded: Binding(
             get: { expandedCategories.contains(category) },
             set: { expanded in
@@ -92,6 +120,9 @@ struct ControlsView: View {
             }
         )) {
             VStack(spacing: 10) {
+                if category == .driving {
+                    regenLimitRow
+                }
                 ForEach(controls) { control in
                     ControlActionButton(
                         action: control,
@@ -113,7 +144,7 @@ struct ControlsView: View {
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundColor(.white)
                 Spacer()
-                Text(controls.count, format: .number)
+                Text(itemCount, format: .number)
                     .font(.system(size: 13))
                     .foregroundColor(.dashTextMuted)
             }
