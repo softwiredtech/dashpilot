@@ -222,6 +222,7 @@ final class ConnectionViewModel {
         let actions = MultiTouchSection.parseFingerActions(raw)
         let byCount = Dictionary(uniqueKeysWithValues: actions.map { ($0.fingerCount, $0.controlId) })
         for fingers in 3...5 {
+            if byCount[fingers] == regenLimitCycleControlId { continue } // syncRegenBindings waits for support.
             let actionValue = byCount[fingers].flatMap { controlById($0)?.gestureValue }
                 ?? VehicleControl.gestureActionNone
             VehicleControl.sendFingerAction(manager, fingers: fingers, actionValue: actionValue)
@@ -245,6 +246,15 @@ final class ConnectionViewModel {
         VehicleControl.sendAcSwingIntensity(manager, intensity: defaults.object(forKey: "ac_swing_intensity") as? Int ?? 2)
         // The regen limit is not resent on purpose: a stale limit must never
         // be applied again automatically.
+    }
+
+    func syncRegenBindings() {
+        guard let manager = bleManager, connectionStatus == .connected,
+              FirmwareFeatures.shared.supports(.regenLimit) else { return }
+        let raw = UserDefaults.standard.string(forKey: "finger_actions") ?? ""
+        for action in MultiTouchSection.parseFingerActions(raw) where action.controlId == regenLimitCycleControlId {
+            VehicleControl.sendFingerAction(manager, fingers: action.fingerCount, actionValue: VehicleControl.gestureRegenCycle)
+        }
     }
 
     /// Sends a regen limit (percent, or `VehicleControl.regenLimitDefault`)
