@@ -9,6 +9,7 @@ final class ParkSignal {
     @ObservationIgnored private let lock = NSLock()
     @ObservationIgnored private var deadline: TimeInterval = 0
     private var visible = false
+    @ObservationIgnored private var expiry: DispatchWorkItem?
 
     var isFresh: Bool { lock.withLock { ProcessInfo.processInfo.systemUptime < deadline } }
     var isParked: Bool { visible && isFresh }
@@ -25,9 +26,13 @@ final class ParkSignal {
 
     private func refresh() {
         let remaining = lock.withLock { deadline - ProcessInfo.processInfo.systemUptime }
+        expiry?.cancel()
+        expiry = nil
         visible = remaining > 0
         if visible {
-            DispatchQueue.main.asyncAfter(deadline: .now() + remaining) { [weak self] in self?.refresh() }
+            let timer = DispatchWorkItem { [weak self] in self?.refresh() }
+            expiry = timer
+            DispatchQueue.main.asyncAfter(deadline: .now() + remaining, execute: timer)
         }
     }
 }
@@ -272,6 +277,7 @@ final class DashKitBleManager: NSObject {
 
     // CoreBluetooth returns responses in write order, without the payload.
     // Keep one slot per write, including pings. Never queue the commands for replay.
+    @ObservationIgnored private var canNotifications: CBCharacteristic?
     @ObservationIgnored private var controlCharacteristic: CBCharacteristic?
     @ObservationIgnored private var controlResponses: [(Error?) -> Void] = []
 
@@ -326,6 +332,7 @@ final class DashKitBleManager: NSObject {
     private func setState(_ newState: ConnectionStatus, issue: DashKitBleIssue? = nil) {
         if newState != .connected {
             parkSignal.observe(0)
+            canNotifications = nil
             controlCharacteristic = nil
             controlResponses.removeAll()
         }
@@ -585,8 +592,9 @@ extension DashKitBleManager: CBPeripheralDelegate {
         let services = peripheral.services ?? []
         guard services.allSatisfy({ $0.characteristics != nil }) else { return }
         guard peripheral === self.peripheral, state != .connected else { return }
-        controlCharacteristic = services.first { $0.uuid == DashKitGatt.canService }?
-            .characteristics?.first { $0.uuid == DashKitGatt.controlCharacteristic }
+        let can = services.first { $0.uuid == DashKitGatt.canService }?.characteristics
+        canNotifications = can?.first { $0.uuid == DashKitGatt.canCharacteristic }
+        controlCharacteristic = can?.first { $0.uuid == DashKitGatt.controlCharacteristic }
         print("[DashKitBleManager] discovered \(services.count) services; connected")
         attemptCount = 0
         connectedAt = ProcessInfo.processInfo.systemUptime
@@ -598,6 +606,8 @@ extension DashKitBleManager: CBPeripheralDelegate {
     func peripheral(_ peripheral: CBPeripheral,
                     didUpdateValueFor characteristic: CBCharacteristic,
                     error: Error?) {
+        guard peripheral === self.peripheral else { return }
+        if characteristic.uuid == DashKitGatt.canCharacteristic && characteristic !== canNotifications { return }
         if characteristic.properties.contains(.notify), error == nil, let value = characteristic.value {
             forEachListener { $0.onCharacteristicChanged(characteristic, value: value) }
         }

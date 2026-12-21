@@ -148,14 +148,15 @@ class DashKitBleManager(context: Context) {
     val connectionState: StateFlow<ConnectionStatus> = _connectionState
 
     @Volatile
+    @set:Synchronized
     private var session: GattSession<BluetoothGatt>? = null
         set(value) {
-            field = value
             parkSignal.clear()
+            field = value
         }
     val gatt: BluetoothGatt? get() = session?.gatt
 
-    fun observeGear(source: BluetoothGatt, gear: Int) {
+    @Synchronized fun observeGear(source: BluetoothGatt, gear: Int) {
         if (gatt === source && connectionState.value == ConnectionStatus.Connected) parkSignal.observe(gear)
     }
 
