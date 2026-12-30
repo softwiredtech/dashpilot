@@ -74,6 +74,11 @@
     <string name="settings_firmware_local_notice">A DashKit fájlból telepített firmware-t futtat. Telepítsd a kiadott verziót a hivatalos kiadásokhoz való visszatéréshez.</string>
     <string name="settings_firmware_published_available">A(z) %1$s kiadott verzió elérhető</string>
     <string name="settings_firmware_install_published">Kiadott verzió telepítése</string>
+    <string name="settings_firmware_track">Kiadási csatorna</string>
+    <string name="settings_firmware_track_stable">Stabil</string>
+    <string name="settings_firmware_track_dev">Fejlesztői</string>
+    <string name="settings_firmware_listen_only">Csak figyelés</string>
+    <string name="settings_firmware_listen_only_desc">A DashKit csak olvassa az autó adatait, és soha nem küld semmit az autónak. A járművezérlés és az automatizációk ki vannak kapcsolva.</string>
     <string name="settings_firmware_install_file">Firmware telepítése fájlból</string>
     <string name="settings_firmware_file_dialog_title">Firmware telepítése fájlból?</string>
     <string name="settings_firmware_file_dialog_body">A(z) %1$s (%2$s) feltöltésre kerül a DashKitre. Csak DashKithez készült firmware-t telepíts.</string>
@@ -360,6 +365,8 @@
     <string name="fw_error_download">A letöltés sikertelen: %1$s</string>
     <string name="fw_error_not_firmware">A kiválasztott fájl nem DashKit firmware</string>
     <string name="fw_error_read_file">A kiválasztott fájl nem olvasható</string>
+    <string name="fw_alert_title">DashKit firmware-frissítés</string>
+    <string name="fw_alert_later">Később</string>
     <string name="ota_error_empty">A firmware-fájl üres</string>
     <string name="ota_error_service_not_found">Az OTA-szolgáltatás nem található az eszközön</string>
     <string name="ota_error_chars_not_found">Az OTA-jellemzők nem találhatók</string>

@@ -33,6 +33,7 @@ final class ConnectionViewModel {
     private(set) var bleManager: DashKitBleManager?
 
     private(set) var firmwareUpdateManager: FirmwareUpdateManager?
+    var dashKitSettingsRequested = false
 
     /// Source of the current (or last) session; stays set after a DashKit
     /// error so foregrounding retries the same source, like Android.

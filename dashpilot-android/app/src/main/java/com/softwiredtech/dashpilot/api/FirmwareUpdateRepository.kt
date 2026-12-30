@@ -3,6 +3,7 @@ package com.softwiredtech.dashpilot.api
 import android.util.Log
 import com.google.gson.Gson
 import com.softwiredtech.dashpilot.datamodel.dash.CarModel
+import com.softwiredtech.dashpilot.util.SemVer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -22,6 +23,20 @@ data class FirmwareManifest(
     val minAppVersion: String? = null
 )
 
+enum class ReleaseTrack {
+    PROD, DEV;
+
+    // The version string names the track and variant (see tools/publish_ota.sh
+    // in the firmware repo): "0.3.3", "0.3.3-dev.<commit>", either with "+listen-only".
+    fun offers(manifestVersion: String, installed: String, listenOnly: Boolean): Boolean {
+        if (manifestVersion == installed) return false
+        if (this == DEV) return true
+        val onSelection = !installed.substringBefore('+').contains("-dev") &&
+            installed.endsWith("+listen-only") == listenOnly
+        return !onSelection || SemVer.isNewer(manifestVersion, installed)
+    }
+}
+
 /**
  * Fetches the firmware update manifest and downloads firmware binaries.
  *
@@ -39,15 +54,30 @@ data class FirmwareManifest(
 object FirmwareUpdateRepository {
     private const val TAG = "FirmwareUpdateRepo"
 
-    // One release track (storage folder) per car; must match tools/publish_ota.sh
-    // in the firmware repo. Legacy keeps the original folder older apps read.
-    fun manifestUrl(model: CarModel): String {
-        val folder = when (model) {
-            CarModel.TESLA_LEGACY -> "dashkit"
-            CarModel.TESLA_JUNIPER -> "dashkit-juniper"
+    // Folders and tokens must match tools/publish_ota.sh in the firmware repo.
+    // Legacy prod keeps the original folder older apps read.
+    fun manifestUrl(
+        model: CarModel,
+        track: ReleaseTrack = ReleaseTrack.PROD,
+        listenOnly: Boolean = false
+    ): String {
+        val folder = when (track) {
+            ReleaseTrack.PROD -> when (model) {
+                CarModel.TESLA_LEGACY -> "dashkit"
+                CarModel.TESLA_JUNIPER -> "dashkit-juniper"
+            }
+            ReleaseTrack.DEV -> when (model) {
+                CarModel.TESLA_LEGACY -> "dev"
+                CarModel.TESLA_JUNIPER -> "dev-juniper"
+            }
         }
+        val token = when (track) {
+            ReleaseTrack.PROD -> "68bcc03a-3951-454d-8f35-f5ab06c0ed0a"
+            ReleaseTrack.DEV -> "e5f55d13-c79e-46de-ba0b-e2585351a34e"
+        }
+        val file = if (listenOnly) "manifest-readonly.json" else "manifest.json"
         return "https://firebasestorage.googleapis.com/v0/b/dashkit-connect.firebasestorage.app/o/" +
-            "$folder%2Fmanifest.json?alt=media&token=68bcc03a-3951-454d-8f35-f5ab06c0ed0a"
+            "$folder%2F$file?alt=media&token=$token"
     }
 
     private val client: OkHttpClient by lazy {
@@ -60,9 +90,13 @@ object FirmwareUpdateRepository {
     private val gson = Gson()
 
     /** Download and parse [model]'s update manifest. Returns null on any failure. */
-    suspend fun fetchManifest(model: CarModel): FirmwareManifest? = withContext(Dispatchers.IO) {
+    suspend fun fetchManifest(
+        model: CarModel,
+        track: ReleaseTrack = ReleaseTrack.PROD,
+        listenOnly: Boolean = false
+    ): FirmwareManifest? = withContext(Dispatchers.IO) {
         try {
-            val request = Request.Builder().url(manifestUrl(model)).get().build()
+            val request = Request.Builder().url(manifestUrl(model, track, listenOnly)).get().build()
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     Log.e(TAG, "Manifest fetch failed: HTTP ${response.code}")

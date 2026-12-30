@@ -92,6 +92,7 @@ import com.softwiredtech.dashpilot.ble.CanServerClient
 import com.softwiredtech.dashpilot.ble.TeslaClient
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCharacteristic
+import com.softwiredtech.dashpilot.api.ReleaseTrack
 import com.softwiredtech.dashpilot.ble.FirmwareUpdateManager
 import com.softwiredtech.dashpilot.ble.OtaState
 import com.softwiredtech.dashpilot.ble.TeslaLinkState
@@ -157,6 +158,8 @@ fun SettingsScreen(
     onDisplaySettingsChanged: (DisplaySettings) -> Unit = {},
     bleManager: DashKitBleManager? = null,
     dashkitUpdateManager: FirmwareUpdateManager? = null,
+    openDashKitTab: Boolean = false,
+    onDashKitTabOpened: () -> Unit = {},
     teslaStatus: StateFlow<TeslaStatus>? = null,
     teslaResetPending: StateFlow<Boolean>? = null,
     onRemoveTesla: () -> Boolean = { false },
@@ -239,6 +242,12 @@ fun SettingsScreen(
     )
 
     val selectedTab = androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(openDashKitTab) {
+        if (openDashKitTab) {
+            selectedTab.intValue = 1
+            onDashKitTabOpened()
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -1181,6 +1190,9 @@ private fun FirmwareUpdateSection(updateManager: FirmwareUpdateManager, connecte
     val checkState by updateManager.check.collectAsState()
     val downloadProgress by updateManager.downloadProgress.collectAsState()
     val localFirmware by updateManager.localFirmware.collectAsState()
+    val releaseTrack by updateManager.releaseTrack.collectAsState()
+    val listenOnly by updateManager.listenOnly.collectAsState()
+    val recheck = { if (connected) scope.launch { updateManager.checkForUpdate() } }
 
     Text(
         text = stringResource(R.string.settings_section_firmware),
@@ -1220,6 +1232,18 @@ private fun FirmwareUpdateSection(updateManager: FirmwareUpdateManager, connecte
             scope.launch { updateManager.checkForUpdate() }
         })
         else -> {
+            ReleaseTrackSelector(releaseTrack) {
+                if (it != releaseTrack) {
+                    updateManager.setReleaseTrack(it)
+                    recheck()
+                }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            ListenOnlyToggle(listenOnly) {
+                updateManager.setListenOnly(it)
+                recheck()
+            }
+            Spacer(modifier = Modifier.height(12.dp))
             when (val check = checkState) {
                 is FirmwareUpdateManager.Check.Checking -> {
                     Text(
@@ -1283,6 +1307,65 @@ private fun FirmwareUpdateSection(updateManager: FirmwareUpdateManager, connecte
             Spacer(modifier = Modifier.height(8.dp))
             LocalFirmwareInstall(updateManager, connected && checkState !is FirmwareUpdateManager.Check.Checking)
         }
+    }
+}
+
+@Composable
+private fun ReleaseTrackSelector(selected: ReleaseTrack, onSelected: (ReleaseTrack) -> Unit) {
+    val options = listOf(
+        ReleaseTrack.PROD to R.string.settings_firmware_track_stable,
+        ReleaseTrack.DEV to R.string.settings_firmware_track_dev,
+    )
+    Text(stringResource(R.string.settings_firmware_track), color = Color.White, fontSize = 16.sp)
+    Spacer(modifier = Modifier.height(8.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { (track, nameRes) ->
+            val isSelected = track == selected
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(DarkColors.Surface)
+                    .border(1.dp, if (isSelected) AccentColor else Color.Transparent, RoundedCornerShape(12.dp))
+                    .clickable { onSelected(track) }
+                    .padding(vertical = 12.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    stringResource(nameRes),
+                    color = if (isSelected) Color.White else DarkColors.TextMuted,
+                    fontSize = 14.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ListenOnlyToggle(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(stringResource(R.string.settings_firmware_listen_only), color = Color.White, fontSize = 16.sp)
+            Text(
+                stringResource(R.string.settings_firmware_listen_only_desc),
+                color = DarkColors.TextMuted,
+                fontSize = 13.sp
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = AccentColor,
+                uncheckedThumbColor = DarkColors.TextMuted,
+                uncheckedTrackColor = DarkColors.Border,
+                uncheckedBorderColor = DarkColors.Disabled
+            )
+        )
     }
 }
 

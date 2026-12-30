@@ -12,25 +12,48 @@ struct FirmwareManifest: Codable, Equatable {
     var minAppVersion: String?
 }
 
+enum ReleaseTrack: String {
+    case prod
+    case dev
+
+    // The version string names the track and variant (see tools/publish_ota.sh
+    // in the firmware repo): "0.3.3", "0.3.3-dev.<commit>", either with "+listen-only".
+    func offers(_ manifestVersion: String, installed: String, listenOnly: Bool) -> Bool {
+        if manifestVersion == installed { return false }
+        if self == .dev { return true }
+        let onSelection = !installed.components(separatedBy: "+")[0].contains("-dev")
+            && installed.hasSuffix("+listen-only") == listenOnly
+        return !onSelection || SemVer.isNewer(manifestVersion, than: installed)
+    }
+}
+
 /// Fetches the firmware update manifest and downloads firmware binaries
 /// (port of the Android `FirmwareUpdateRepository`).
 enum FirmwareUpdateRepository {
 
-    /// One release track (storage folder) per car; must match tools/publish_ota.sh
-    /// in the firmware repo. Legacy keeps the original folder older apps read.
-    static func manifestURL(for model: CarModel) -> String {
+    // Folders and tokens must match tools/publish_ota.sh in the firmware repo.
+    // Legacy prod keeps the original folder older apps read.
+    static func manifestURL(for model: CarModel, track: ReleaseTrack, listenOnly: Bool) -> String {
         let folder: String
-        switch model {
-        case .teslaLegacy: folder = "dashkit"
-        case .teslaJuniper: folder = "dashkit-juniper"
+        let token: String
+        switch (track, model) {
+        case (.prod, .teslaLegacy): folder = "dashkit"
+        case (.prod, .teslaJuniper): folder = "dashkit-juniper"
+        case (.dev, .teslaLegacy): folder = "dev"
+        case (.dev, .teslaJuniper): folder = "dev-juniper"
         }
+        switch track {
+        case .prod: token = "68bcc03a-3951-454d-8f35-f5ab06c0ed0a"
+        case .dev: token = "e5f55d13-c79e-46de-ba0b-e2585351a34e"
+        }
+        let file = listenOnly ? "manifest-readonly.json" : "manifest.json"
         return "https://firebasestorage.googleapis.com/v0/b/dashkit-connect.firebasestorage.app/o/"
-            + "\(folder)%2Fmanifest.json?alt=media&token=68bcc03a-3951-454d-8f35-f5ab06c0ed0a"
+            + "\(folder)%2F\(file)?alt=media&token=\(token)"
     }
 
     /// Download and parse `model`'s update manifest. Returns nil on any failure.
-    static func fetchManifest(for model: CarModel) async -> FirmwareManifest? {
-        guard let url = URL(string: manifestURL(for: model)) else { return nil }
+    static func fetchManifest(for model: CarModel, track: ReleaseTrack, listenOnly: Bool) async -> FirmwareManifest? {
+        guard let url = URL(string: manifestURL(for: model, track: track, listenOnly: listenOnly)) else { return nil }
         do {
             let (data, response) = try await URLSession.shared.data(from: url)
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
@@ -88,7 +111,17 @@ final class FirmwareUpdateManager {
     private(set) var downloading = false
     private(set) var localFirmware = UserDefaults.standard.bool(forKey: FirmwareUpdateManager.localFirmwareKey)
 
+    var releaseTrack = ReleaseTrack(rawValue: UserDefaults.standard.string(forKey: FirmwareUpdateManager.releaseTrackKey) ?? "") ?? .prod {
+        didSet { UserDefaults.standard.set(releaseTrack.rawValue, forKey: Self.releaseTrackKey) }
+    }
+    var listenOnly = UserDefaults.standard.bool(forKey: FirmwareUpdateManager.listenOnlyKey) {
+        didSet { UserDefaults.standard.set(listenOnly, forKey: Self.listenOnlyKey) }
+    }
+
     private static let localFirmwareKey = "dashkit_local_firmware_installed"
+    private static let releaseTrackKey = "dashkit_release_track"
+    private static let listenOnlyKey = "dashkit_listen_only"
+    @ObservationIgnored private var checkGeneration = 0
     private static let espImageMagic: UInt8 = 0xE9
     @ObservationIgnored private var uploadingLocal = false
 
@@ -133,9 +166,22 @@ final class FirmwareUpdateManager {
     }
 
     @MainActor
+    func releaseSettingsChanged() async {
+        guard !downloading, !otaActive else { return }
+        await runCheck()
+    }
+
+    @MainActor
     private func runCheck() async {
+        checkGeneration += 1
+        let generation = checkGeneration
+        let track = releaseTrack
+        let listenOnly = listenOnly
         check = .checking
-        guard let manifest = await FirmwareUpdateRepository.fetchManifest(for: DisplaySettings.carModel) else {
+        let fetched = await FirmwareUpdateRepository.fetchManifest(
+            for: DisplaySettings.carModel, track: track, listenOnly: listenOnly)
+        guard generation == checkGeneration else { return }
+        guard let manifest = fetched else {
             check = .error(String(localized: "Could not reach update server"))
             return
         }
@@ -143,12 +189,14 @@ final class FirmwareUpdateManager {
         if current == nil {
             current = await versionReader.awaitVersion()
         }
+        guard generation == checkGeneration else { return }
         guard let current else {
             print("[FwUpdateManager] installed version unknown; offering update anyway")
             check = .available(manifest)
             return
         }
-        check = localFirmware || SemVer.isNewer(manifest.version, than: current) ? .available(manifest) : .upToDate
+        check = localFirmware || track.offers(manifest.version, installed: current, listenOnly: listenOnly)
+            ? .available(manifest) : .upToDate
     }
 
     /// Download the firmware described by `manifest`, verify its SHA-256 if
