@@ -244,6 +244,8 @@ private struct FirmwareUpdateSection: View {
             } else if uploadActive {
                 otaStatus
             } else {
+                releaseTrackPicker
+                listenOnlyToggle
                 checkStatus
                 if updateManager.localFirmware {
                     Text("DashKit is running a firmware installed from a file. Install the published version to go back to official releases.")
@@ -285,6 +287,66 @@ private struct FirmwareUpdateSection: View {
         } message: { firmware in
             Text("\(firmware.name) (\(ByteCountFormatter.string(fromByteCount: Int64(firmware.bytes.count), countStyle: .file))) will be uploaded to DashKit. Only install firmware built for DashKit.")
         }
+    }
+
+    private var releaseTrackPicker: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Release track")
+                .foregroundColor(.white)
+                .font(.system(size: 16))
+            HStack(spacing: 8) {
+                trackOption(.prod, name: "Stable")
+                trackOption(.dev, name: "Development")
+            }
+        }
+    }
+
+    private func trackOption(_ track: ReleaseTrack, name: LocalizedStringKey) -> some View {
+        let selected = updateManager.releaseTrack == track
+        return Button {
+            guard !selected else { return }
+            updateManager.releaseTrack = track
+            recheck()
+        } label: {
+            Text(name)
+                .foregroundColor(selected ? .white : mutedText)
+                .font(.system(size: 14))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+                .background(Color(white: 0.1))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(selected ? accent : .clear, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var listenOnlyToggle: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Listen only")
+                    .foregroundColor(.white)
+                    .font(.system(size: 16))
+                Text("DashKit only reads data from the car and never sends anything to it. Vehicle controls and automations are turned off.")
+                    .foregroundColor(mutedText)
+                    .font(.system(size: 13))
+            }
+            Spacer()
+            Toggle("Listen only", isOn: Binding(
+                get: { updateManager.listenOnly },
+                set: {
+                    updateManager.listenOnly = $0
+                    recheck()
+                }
+            ))
+            .labelsHidden()
+            .tint(accent)
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func recheck() {
+        guard connected else { return }
+        Task { await updateManager.releaseSettingsChanged() }
     }
 
     @ViewBuilder

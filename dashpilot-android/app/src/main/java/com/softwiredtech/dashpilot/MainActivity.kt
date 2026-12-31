@@ -44,6 +44,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.animation.EnterTransition
@@ -81,6 +83,7 @@ import com.softwiredtech.dashpilot.ui.BatteryScreen
 import com.softwiredtech.dashpilot.ui.ClimateScreen
 import com.softwiredtech.dashpilot.ui.ControlScreen
 import com.softwiredtech.dashpilot.ui.DashboardScreen
+import com.softwiredtech.dashpilot.ui.FirmwareUpdateAlert
 import com.softwiredtech.dashpilot.ui.HomeScreen
 import com.softwiredtech.dashpilot.ui.LOCAL_ASSET_BASE_URL
 import com.softwiredtech.dashpilot.ui.SettingsScreen
@@ -328,6 +331,20 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                var openDashKitSettings by remember { mutableStateOf(false) }
+                val alertBleManager = bleManager
+                if (alertBleManager != null && dashkitUpdateManager != null) {
+                    FirmwareUpdateAlert(
+                        bleManager = alertBleManager,
+                        updateManager = dashkitUpdateManager,
+                        canShow = showTabs && !onSettings,
+                        onInstallStarted = {
+                            openDashKitSettings = true
+                            selectTab(3)
+                        }
+                    )
+                }
+
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
                     containerColor = DarkColors.Background,
@@ -514,6 +531,8 @@ class MainActivity : ComponentActivity() {
                                     onDisplaySettingsChanged = { connectionVM.updateDisplaySettings(it) },
                                     bleManager = manager,
                                     dashkitUpdateManager = dashkitUpdateManager,
+                                    openDashKitTab = openDashKitSettings,
+                                    onDashKitTabOpened = { openDashKitSettings = false },
                                     teslaStatus = teslaStatus,
                                     teslaResetPending = teslaResetPending,
                                     onRemoveTesla = { teslaSource?.requestReset() == true },

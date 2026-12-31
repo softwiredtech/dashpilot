@@ -102,6 +102,14 @@ struct dashpilotApp: App {
                 }
             }
             .animation(.easeInOut(duration: 0.2), value: connectionVM.haMessage)
+            .modifier(FirmwareUpdateAlert(
+                canShow: selectedTab != 3 && !dashboardVisible && !dashboardPreviewPresented
+                    && !connectionVM.onboardingRequested,
+                onInstallStarted: {
+                    connectionVM.dashKitSettingsRequested = true
+                    selectedTab = 3
+                }
+            ))
             .tint(.dashAccent)
             .environment(connectionVM)
             .environment(\.dashboardPreviewPresented, $dashboardPreviewPresented)

@@ -4,9 +4,9 @@ import android.content.Context
 import android.util.Log
 import com.softwiredtech.dashpilot.api.FirmwareManifest
 import com.softwiredtech.dashpilot.api.FirmwareUpdateRepository
+import com.softwiredtech.dashpilot.api.ReleaseTrack
 import com.softwiredtech.dashpilot.datamodel.dash.getCarModel
 import com.softwiredtech.dashpilot.datasource.DashKitBleManager
-import com.softwiredtech.dashpilot.util.SemVer
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.security.MessageDigest
@@ -30,6 +30,8 @@ class FirmwareUpdateManager(
         private const val TAG = "FwUpdateManager"
         private const val PREFS = "dashkit_firmware"
         private const val KEY_LOCAL = "local_firmware_installed"
+        private const val KEY_TRACK = "release_track"
+        private const val KEY_LISTEN_ONLY = "listen_only"
         private const val ESP_IMAGE_MAGIC: Byte = 0xE9.toByte()
     }
 
@@ -58,11 +60,30 @@ class FirmwareUpdateManager(
     val localFirmware: StateFlow<Boolean> = _localFirmware
     private var uploadingLocal = false
 
+    private val _releaseTrack = MutableStateFlow(
+        ReleaseTrack.entries.firstOrNull { it.name == prefs.getString(KEY_TRACK, null) } ?: ReleaseTrack.PROD
+    )
+    val releaseTrack: StateFlow<ReleaseTrack> = _releaseTrack
+    private val _listenOnly = MutableStateFlow(prefs.getBoolean(KEY_LISTEN_ONLY, false))
+    val listenOnly: StateFlow<Boolean> = _listenOnly
+
+    private var checkGeneration = 0
+
     init {
         ota.onUploaded = {
             _localFirmware.value = uploadingLocal
             prefs.edit().putBoolean(KEY_LOCAL, uploadingLocal).apply()
         }
+    }
+
+    fun setReleaseTrack(track: ReleaseTrack) {
+        _releaseTrack.value = track
+        prefs.edit().putString(KEY_TRACK, track.name).apply()
+    }
+
+    fun setListenOnly(listenOnly: Boolean) {
+        _listenOnly.value = listenOnly
+        prefs.edit().putBoolean(KEY_LISTEN_ONLY, listenOnly).apply()
     }
 
     /** Begin reading the installed firmware version over BLE. */
@@ -75,19 +96,24 @@ class FirmwareUpdateManager(
      * installed version first (waiting briefly if it hasn't arrived yet).
      */
     suspend fun checkForUpdate() {
+        val generation = ++checkGeneration
+        val track = _releaseTrack.value
+        val listenOnly = _listenOnly.value
         _check.value = Check.Checking
-        val manifest = FirmwareUpdateRepository.fetchManifest(getCarModel(manager.context))
+        val manifest = FirmwareUpdateRepository.fetchManifest(getCarModel(manager.context), track, listenOnly)
+        if (generation != checkGeneration) return
         if (manifest == null) {
             _check.value = Check.Error(manager.context.getString(R.string.fw_error_unreachable))
             return
         }
         val current = installedVersion.value ?: versionReader.await()
+        if (generation != checkGeneration) return
         if (current == null) {
             Log.w(TAG, "Installed version unknown; offering update anyway")
             _check.value = Check.Available(manifest)
             return
         }
-        _check.value = if (_localFirmware.value || SemVer.isNewer(manifest.version, current)) {
+        _check.value = if (_localFirmware.value || track.offers(manifest.version, current, listenOnly)) {
             Check.Available(manifest)
         } else {
             Check.UpToDate

@@ -67,6 +67,11 @@ struct SettingsView: View {
     var body: some View {
         ZStack {
             bgColor.ignoresSafeArea()
+                .onChange(of: connectionVM.dashKitSettingsRequested, initial: true) { _, requested in
+                    guard requested, isRoot else { return }
+                    selectedTab = 1
+                    connectionVM.dashKitSettingsRequested = false
+                }
 
             VStack(spacing: 0) {
                 if !isRoot {
